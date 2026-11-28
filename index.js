@@ -385,6 +385,7 @@ function cover(entity, className = 'jd-cover') {
     const chosen = resolveEntityCoverChoice(entity);
     if (chosen?.src) {
         const img = element('img'); img.alt = '';
+        img.setAttribute('data-th-color-preserve', '1');
         img.loading = 'lazy'; img.decoding = 'async'; img.style.objectPosition = chosen.crop;
         const charMeta = entity.kind === 'char' ? charFor(entity) : null;
         box.append(img);

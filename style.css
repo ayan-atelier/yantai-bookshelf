@@ -34,11 +34,13 @@
    banner & carousel (.hp-image-banner) automatically align and stay interactive on home. */
 body.jd-bookshelf-home-active #chat.jd-bookshelf-home>.welcomePanel,
 body.jd-bookshelf-home-active #chat.jd-bookshelf-home>.mes:not([mesid="0"]):is([type="welcome"],[type="welcome_prompt"],[type="assistant_message"],[type="assistant_note"]){display:none!important;}
+html body.jd-bookshelf-home-active #chat#chat#chat#chat.jd-bookshelf-home>.mes[mesid="0"]:is([type="welcome"],[type="welcome_prompt"],[type="assistant_message"],[type="assistant_note"]),
 body.jd-bookshelf-home-active #chat.jd-bookshelf-home>.mes[mesid="0"]:is([type="welcome"],[type="welcome_prompt"],[type="assistant_message"],[type="assistant_note"]){
   display:block!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;
   order:-2!important;flex:0 0 0px!important;width:min(calc(100% - 40px),1380px)!important;max-width:calc(100% - 40px)!important;
-  height:0!important;min-height:0!important;max-height:0!important;margin:0 auto!important;padding:0!important;border:0!important;overflow:hidden!important;
+  height:0!important;min-height:0!important;max-height:0!important;margin:0 auto!important;padding:0!important;padding-top:0!important;padding-right:0!important;padding-bottom:0!important;padding-left:0!important;border:0!important;overflow:hidden!important;
 }
+html body.jd-bookshelf-home-active:not(.hp-js) #chat#chat#chat#chat.jd-bookshelf-home:not(:has(>.hp-image-banner))>.mes[mesid="0"]:is([type="welcome"],[type="welcome_prompt"],[type="assistant_message"],[type="assistant_note"]){display:none!important;}
 body.jd-bookshelf-home-active #chat.jd-bookshelf-home>.hp-image-banner{
   order:-1!important;margin-top:calc(14px + var(--jd-home-inset-top,0px))!important;margin-bottom:2px!important;
 }
@@ -97,8 +99,8 @@ body.jd-bookshelf-home-active.jd-bookshelf-hide-composer:not(.stm-show-home-comp
 .jd-shelf-dialog .jd-icon-button:hover{color:var(--shelf-ink);border-color:currentColor;}
 .jd-bookshelf .jd-card-tools .jd-icon-button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:28px;min-width:28px;height:28px;min-height:28px;margin:0;padding:0;border:0!important;border-radius:999px;background:rgba(14,14,18,.34);color:rgba(255,255,255,.72);box-shadow:none!important;transition:background-color .16s ease,color .16s ease;}
 .jd-bookshelf .jd-card-tools .jd-icon-button:hover{background:rgba(14,14,18,.56);color:#fff;}
-.jd-bookshelf .jd-card-tools .jd-favorite[aria-pressed=true],.jd-bookshelf .jd-card-tools .jd-pin[aria-pressed=true]{background:rgba(14,14,18,.52);color:var(--shelf-accent,#c4c9d4);border:0!important;}
-.jd-pin[aria-pressed=true] svg path,.jd-favorite[aria-pressed=true] svg path{fill:currentColor;fill-opacity:.28;}
+.jd-bookshelf .jd-card-tools .jd-favorite[aria-pressed=true],.jd-bookshelf .jd-card-tools .jd-pin[aria-pressed=true]{background:rgba(14,14,18,.62);color:#fff;border:0!important;}
+.jd-pin[aria-pressed=true] svg path,.jd-favorite[aria-pressed=true] svg path{fill:currentColor;fill-opacity:.42;}
 .jd-card-body{padding:14px 14px 12px;}
 .jd-card-body h3{margin:0 0 5px!important;font:400 22px/1.5 var(--shelf-font)!important;letter-spacing:.04em;color:var(--shelf-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .jd-card-tags{margin:0 0 13px!important;font-size:12px!important;line-height:1.6!important;min-height:1.6em;color:var(--shelf-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}

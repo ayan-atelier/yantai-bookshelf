@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.5",
+  "latest": "1.5.6",
   "releases": [
+    {
+      "version": "1.5.6",
+      "branch": "v1.5.6",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.6-helper.json",
+      "sha256": "167c315281e8d3a2943f81c5d5d375728b9f3d5d7377c83d51ff254cc691f026",
+      "notes": "原生兼容《美化-反色 3.8.7》等界面调色脚本（为 3:4 书架封面图统一挂上 data-th-color-preserve 官方保色标记，反色时不再连带反色角色卡封面）；优化日间模式置顶/收藏角标可见度并压平非博客小站主题首页首条隐藏欢迎块内边距。"
+    },
     {
       "version": "1.5.5",
       "branch": "v1.5.5",
