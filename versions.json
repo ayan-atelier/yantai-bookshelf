@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.6",
+  "latest": "1.5.7",
   "releases": [
+    {
+      "version": "1.5.7",
+      "branch": "v1.5.7",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.7-helper.json",
+      "sha256": "36cb5e13f9aee578de1b686a231961011b00d83c1671f169f05c2d0ef88852d3",
+      "notes": "新增「书架外观与卡片设置」（支持电脑端每行 3~6 列/自动、手机端 2/3 列、3:4 或 1:1 封面、圆角大小、右上角柔底圆钮/无底图标/迷你角标样式、置顶/收藏/裁切/多封面 4 枚按钮独立显隐及卡片存档数/标签/底部栏按需隐藏）；独立书架内置多封面图库管理弹窗（与《SillyTavern 伴侣》互通）；精简刷新钮为纯图标，未装伴侣时在「原版首页」右侧直达设置并整合扩展抽屉操作行。"
+    },
     {
       "version": "1.5.6",
       "branch": "v1.5.6",

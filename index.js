@@ -1,4 +1,4 @@
-import { MODULE, DEFAULT_CROP, fileStem, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTIONS, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches } from './core.js';
+import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTIONS, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches } from './core.js';
 import { pageSize, pageWindow, filterFolder, attachOrganizer, shelfView, rememberShelfView } from './organizer.js';
 import { BOOKSHELF_VERSION, createVersionManager } from './versions.js';
 import { openVersionDialog } from './version-ui.js';
@@ -45,6 +45,20 @@ let galleryVisitEpoch = 0;
 const visitCoverPicks = new Map();
 const coverThumbCache = createCoverThumbnailCache();
 let onExternalGalleryUpdated = null;
+let onExternalAppearanceUpdated = null;
+let onControlRegistryUpdated = null;
+
+function isStMateInstalled() {
+    return Boolean(globalThis[CONTROL_KEY]?.modules?.has?.('st-mate'));
+}
+function syncStandaloneSettingsButtons() {
+    const hideStandalone = isStMateInstalled();
+    for (const shell of shells) {
+        if (shell.standaloneSettingsBtn) {
+            shell.standaloneSettingsBtn.hidden = hideStandalone;
+        }
+    }
+}
 
 function settings() {
     const store = ctx().extensionSettings;
@@ -56,7 +70,34 @@ function settings() {
     if (!Array.isArray(s.pinned)) s.pinned = [];
     s.sort = normalizeSort(s.sort);
     s.pageSize = pageSize(s.pageSize);
+    s.appearance = normalizeAppearance(s.appearance);
     return s;
+}
+function applyAppearanceToRoot(rootEl, app = settings().appearance) {
+    if (!rootEl) return;
+    const norm = normalizeAppearance(app);
+    rootEl.style.setProperty('--jd-card-radius', `${norm.cardRadius}px`);
+    if (norm.desktopCols > 0) rootEl.dataset.jdDesktopCols = String(norm.desktopCols);
+    else delete rootEl.dataset.jdDesktopCols;
+    if (norm.mobileCols !== 2) rootEl.dataset.jdMobileCols = String(norm.mobileCols);
+    else delete rootEl.dataset.jdMobileCols;
+    if (norm.coverRatio !== '3:4') rootEl.dataset.jdRatio = norm.coverRatio;
+    else delete rootEl.dataset.jdRatio;
+    if (norm.toolStyle !== 'pill') rootEl.dataset.jdToolStyle = norm.toolStyle;
+    else delete rootEl.dataset.jdToolStyle;
+    if (!norm.showSaveCount) rootEl.dataset.jdHideCount = '1';
+    else delete rootEl.dataset.jdHideCount;
+    if (!norm.showTags) rootEl.dataset.jdHideTags = '1';
+    else delete rootEl.dataset.jdHideTags;
+    if (!norm.showBottomBar) rootEl.dataset.jdHideBottom = '1';
+    else delete rootEl.dataset.jdHideBottom;
+}
+function syncAllShellAppearances({ redrawCards = false } = {}) {
+    const app = settings().appearance;
+    for (const shell of shells) {
+        applyAppearanceToRoot(shell.root, app);
+        if (redrawCards) shell.draw();
+    }
 }
 function save() { ctx().saveSettingsDebounced(); }
 function registerControlModule() {
@@ -73,6 +114,25 @@ function registerControlModule() {
                 sources: [{ kind: 'host-settings', namespace: MODULE, scope: 'host', portable: 'partial', readable: true, writable: true }, { kind: 'server-asset', namespace: 'characters', scope: 'server', portable: 'yes', readable: true, writable: false }],
                 checks: [{ id: 'settings', label: '书架设置', status: 'ok', detail: `收藏 ${favoriteCount} 项 · 裁切 ${cropCount} 项` }, { id: 'sync', label: '跨设备', status: 'degraded', detail: '设置依赖酒馆扩展设置，尚未启用版本化冲突提示' }],
             };
+        },
+        getAppearance() {
+            return { ...settings().appearance };
+        },
+        updateAppearance(patch = {}) {
+            const s = settings();
+            const prev = s.appearance;
+            const next = normalizeAppearance(
+                patch === null ? DEFAULT_APPEARANCE : { ...prev, ...(patch && typeof patch === 'object' ? patch : {}) },
+            );
+            s.appearance = next;
+            save();
+            const toolsChanged =
+                prev.showPin !== next.showPin ||
+                prev.showFavorite !== next.showFavorite ||
+                prev.showCrop !== next.showCrop ||
+                prev.showGallery !== next.showGallery;
+            syncAllShellAppearances({ redrawCards: toolsChanged });
+            return { ...next };
         },
         async setEnabled(value) {
             const enabled = Boolean(value);
@@ -110,7 +170,8 @@ function button(text, className, click, title) {
     const clsList = className.split(' ');
     const isPin = clsList.includes('jd-pin');
     const isFav = clsList.includes('jd-favorite');
-    if (text === '⌖' || isPin || isFav) {
+    const isGal = clsList.includes('jd-gallery');
+    if (text === '⌖' || isPin || isFav || isGal) {
         el.textContent = '';
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '16'); svg.setAttribute('height', '16');
@@ -119,9 +180,11 @@ function button(text, className, click, title) {
         const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
         path.setAttribute('d', text === '⌖'
             ? 'M6 3v12a3 3 0 0 0 3 3h12M3 6h12a3 3 0 0 1 3 3v12'
-            : isFav
-                ? 'M12 3.2l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17.1 6.6 20l1-6.1-4.4-4.3 6.1-.9L12 3.2z'
-                : 'M9 3h6v6l3 4v2H6v-2l3-4V3M12 15v6');
+            : isGal
+                ? 'M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6zm4.5 4.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zm11.5 5.5-4.5-4.5-3.5 3.5-2-2L4 19'
+                : isFav
+                    ? 'M12 3.2l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17.1 6.6 20l1-6.1-4.4-4.3 6.1-.9L12 3.2z'
+                    : 'M9 3h6v6l3 4v2H6v-2l3-4V3M12 15v6');
         svg.append(path); el.append(svg);
     }
     if (title) { el.title = title; el.setAttribute('aria-label', title); }
@@ -840,7 +903,283 @@ async function replaceCharacterAvatar(entity, file) {
     for (const shell of shells) shell.draw();
 }
 
+async function fileToCompressedCoverPayload(file) {
+    const mime = String(file?.type || '').toLowerCase();
+    const isGif = mime === 'image/gif' || /\.gif$/i.test(String(file?.name || ''));
+    if (!isGif && typeof globalThis.createImageBitmap === 'function' && typeof document?.createElement === 'function') {
+        try {
+            const bitmap = await globalThis.createImageBitmap(file);
+            const maxSide = 1440;
+            const ratio = Math.min(1, maxSide / Math.max(bitmap.width || 1, bitmap.height || 1));
+            const w = Math.max(1, Math.round(bitmap.width * ratio));
+            const h = Math.max(1, Math.round(bitmap.height * ratio));
+            const canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            const ctx2d = canvas.getContext?.('2d');
+            if (ctx2d) {
+                ctx2d.drawImage(bitmap, 0, 0, w, h);
+                bitmap.close?.();
+                const dataUrl = canvas.toDataURL('image/webp', 0.88);
+                if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/webp;base64,')) {
+                    return { base64: dataUrl.slice('data:image/webp;base64,'.length), format: 'webp' };
+                }
+            } else {
+                bitmap.close?.();
+            }
+        } catch {
+            // fallback to raw bytes
+        }
+    }
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    const base64 = globalThis.btoa(binary);
+    const extMatch = String(file?.name || '').match(/\.([a-z0-9]+)$/i);
+    const rawExt = extMatch ? extMatch[1].toLowerCase() : '';
+    const format = ['webp', 'png', 'jpg', 'jpeg', 'gif'].includes(rawExt)
+        ? (rawExt === 'jpeg' ? 'jpg' : rawExt)
+        : (mime.includes('png') ? 'png' : mime.includes('gif') ? 'gif' : mime.includes('webp') ? 'webp' : 'jpg');
+    return { base64, format };
+}
+
+function readEntityGalleryState(entity) {
+    const s = settings();
+    const rawCrop = s.crops[entity.key] || DEFAULT_CROP;
+    const rawGal = s.galleries[entity.key] || {};
+    const rawItems = Array.isArray(rawGal.items) ? rawGal.items : [];
+    const items = [];
+    const seen = new Set();
+    for (let i = 0; i < rawItems.length && items.length < 24; i += 1) {
+        const it = rawItems[i];
+        if (!it || typeof it !== 'object' || typeof it.url !== 'string' || !it.url.trim()) continue;
+        const id = String(it.id || `cov_${i + 1}`).trim().slice(0, 64);
+        if (!id || id === 'primary' || seen.has(id)) continue;
+        seen.add(id);
+        items.push({ id, url: it.url.trim().slice(0, 500), x: bounded(it.x, 50), y: bounded(it.y, 25) });
+    }
+    const rawSel = typeof rawGal.selectedId === 'string' ? rawGal.selectedId.trim() : 'primary';
+    const selectedId = rawSel !== 'primary' && items.some(it => it.id === rawSel) ? rawSel : 'primary';
+    return {
+        primaryCrop: { x: bounded(rawCrop.x, 50), y: bounded(rawCrop.y, 25) },
+        randomCover: Boolean(rawGal.randomCover),
+        selectedId,
+        items,
+    };
+}
+
+function writeEntityGalleryState(entity, patch = {}) {
+    const s = settings();
+    const prev = readEntityGalleryState(entity);
+    const nextPrimaryCrop = patch.primaryCrop
+        ? { x: bounded(patch.primaryCrop.x, prev.primaryCrop.x), y: bounded(patch.primaryCrop.y, prev.primaryCrop.y) }
+        : prev.primaryCrop;
+    const nextItems = Array.isArray(patch.items) ? patch.items.slice(0, 24) : prev.items;
+    const reqSel = typeof patch.selectedId === 'string' ? patch.selectedId : prev.selectedId;
+    const nextSel = reqSel !== 'primary' && nextItems.some(it => it.id === reqSel) ? reqSel : 'primary';
+    const nextRandom = typeof patch.randomCover === 'boolean' ? patch.randomCover : prev.randomCover;
+    s.crops[entity.key] = nextPrimaryCrop;
+    s.galleries[entity.key] = { randomCover: nextRandom, selectedId: nextSel, items: nextItems };
+    save();
+    visitCoverPicks.clear();
+    for (const view of shells) view.draw();
+    globalThis.dispatchEvent?.(new CustomEvent('yantai:bookshelf:gallery-updated', { detail: { entityKey: entity.key, bumpAvatars: false } }));
+    return readEntityGalleryState(entity);
+}
+
+function editCoverGallery(entity) {
+    if (entity.kind !== 'char' || entity.id === 'none') return;
+    const { modal, body } = dialog(`多封面图库 · ${entity.name}`);
+    let activeCoverId = readEntityGalleryState(entity).selectedId;
+    let uploading = false;
+
+    const uploadInput = element('input');
+    uploadInput.type = 'file';
+    uploadInput.accept = 'image/*';
+    uploadInput.multiple = true;
+    uploadInput.hidden = true;
+
+    const handleUploadFiles = async files => {
+        const list = Array.from(files || []).filter(Boolean);
+        if (!list.length || uploading) return;
+        uploading = true;
+        renderGalleryModal();
+        try {
+            const state = readEntityGalleryState(entity);
+            const nextItems = [...state.items];
+            const headers = { 'Content-Type': 'application/json', ...(ctx().getRequestHeaders?.() || {}) };
+            const stem = String(entity.id || 'char').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9\u4e00-\u9fa5_-]/g, '_').slice(0, 32) || 'char';
+            let addedCount = 0;
+            for (let i = 0; i < list.length && nextItems.length < 24; i += 1) {
+                const { base64, format } = await fileToCompressedCoverPayload(list[i]);
+                const stamp = `${Date.now()}_${i + 1}`;
+                const res = await fetch(url('api/images/upload'), {
+                    method: 'POST', headers,
+                    body: JSON.stringify({ image: base64, format, ch_name: '_yantai_covers', filename: `${stem}_${stamp}` }),
+                });
+                if (!res.ok) throw new Error(`上传立绘失败（HTTP ${res.status}）`);
+                const payload = await res.json();
+                const relPath = typeof payload?.path === 'string' ? payload.path.trim() : '';
+                if (!relPath) throw new Error('服务端未返回有效图片路径');
+                const entry = { id: `cov_${stamp}`, url: relPath, x: 50, y: 25 };
+                nextItems.push(entry);
+                activeCoverId = entry.id;
+                addedCount += 1;
+            }
+            const autoRandom = state.items.length === 0 && addedCount > 0 ? true : state.randomCover;
+            writeEntityGalleryState(entity, {
+                items: nextItems,
+                randomCover: autoRandom,
+                selectedId: autoRandom ? state.selectedId : activeCoverId,
+            });
+            globalThis.toastr?.success(`已上传 ${addedCount} 张封面立绘${autoRandom ? '（已自动开启回首页随机轮换）' : ''}`, '砚台 · 角色书架');
+        } catch (err) {
+            report(err?.message || '上传封面失败');
+        } finally {
+            uploading = false;
+            renderGalleryModal();
+        }
+    };
+
+    uploadInput.addEventListener('change', () => {
+        const files = uploadInput.files;
+        uploadInput.value = '';
+        void handleUploadFiles(files);
+    });
+
+    const renderGalleryModal = () => {
+        body.replaceChildren();
+        const state = readEntityGalleryState(entity);
+        if (activeCoverId !== 'primary' && !state.items.some(it => it.id === activeCoverId)) {
+            activeCoverId = state.selectedId || 'primary';
+        }
+        const total = 1 + state.items.length;
+
+        const intro = element('p', 'jd-dialog-intro', '可为当前角色上传多张立绘（与伴侣角色档案互通）；传完后可在书架设置里随时关掉右上角按钮，轮换照常生效。');
+        const bar = element('div', 'jd-gallery-bar');
+        const randomLabel = element('label', 'jd-gallery-toggle');
+        const randomCheck = element('input');
+        randomCheck.type = 'checkbox';
+        randomCheck.checked = Boolean(state.randomCover);
+        randomCheck.disabled = state.items.length === 0;
+        randomCheck.addEventListener('change', () => {
+            writeEntityGalleryState(entity, { randomCover: randomCheck.checked });
+            renderGalleryModal();
+        });
+        randomLabel.append(randomCheck, element('span', '', `回首页随机轮换（共 ${total} 张）`));
+
+        const addBtn = button(uploading ? '上传中…' : '+ 上传立绘', 'jd-primary-button jd-gallery-upload-btn', () => uploadInput.click());
+        addBtn.disabled = uploading || state.items.length >= 24;
+        bar.append(randomLabel, addBtn, uploadInput);
+
+        const grid = element('div', 'jd-gallery-grid');
+        const baseSrc = imageSource(entity);
+        const makeThumb = ({ id, src, x, y, badge, removable }) => {
+            const tile = element('div', `jd-gallery-tile${activeCoverId === id ? ' is-active' : ''}`);
+            const pickBtn = button('', 'jd-gallery-pick', () => {
+                activeCoverId = id;
+                writeEntityGalleryState(entity, { selectedId: id });
+                renderGalleryModal();
+            }, `选择${badge}`);
+            const img = element('img');
+            img.src = src;
+            img.alt = '';
+            img.setAttribute('data-th-color-preserve', '1');
+            img.style.objectPosition = `${x}% ${y}%`;
+            pickBtn.append(img, element('span', 'jd-gallery-badge', badge));
+            tile.append(pickBtn);
+
+            if (removable) {
+                const delBtn = button('×', 'jd-gallery-del', async evt => {
+                    evt.stopPropagation();
+                    const cur = readEntityGalleryState(entity);
+                    const target = cur.items.find(it => it.id === id);
+                    const remaining = cur.items.filter(it => it.id !== id);
+                    if (target?.url) {
+                        try {
+                            await fetch(url('api/images/delete'), {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', ...(ctx().getRequestHeaders?.() || {}) },
+                                body: JSON.stringify({ path: target.url }),
+                            });
+                        } catch {
+                            // ignore disk delete failure
+                        }
+                    }
+                    if (activeCoverId === id) activeCoverId = 'primary';
+                    writeEntityGalleryState(entity, {
+                        items: remaining,
+                        randomCover: remaining.length === 0 ? false : cur.randomCover,
+                        selectedId: cur.selectedId === id ? 'primary' : cur.selectedId,
+                    });
+                    renderGalleryModal();
+                }, '移除此备用封面');
+                tile.append(delBtn);
+            }
+            return tile;
+        };
+
+        if (baseSrc) {
+            grid.append(makeThumb({
+                id: 'primary',
+                src: `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}yantai=${avatarRevision}`,
+                x: state.primaryCrop.x,
+                y: state.primaryCrop.y,
+                badge: '原封面',
+                removable: false,
+            }));
+        }
+        state.items.forEach((it, idx) => {
+            const href = resolveSafeGalleryHref(it.url);
+            if (!href) return;
+            grid.append(makeThumb({
+                id: it.id,
+                src: href,
+                x: it.x,
+                y: it.y,
+                badge: `备用 ${idx + 1}`,
+                removable: true,
+            }));
+        });
+
+        const activeItem = activeCoverId === 'primary' ? null : state.items.find(it => it.id === activeCoverId);
+        const curPos = activeItem ? { x: activeItem.x, y: activeItem.y } : { ...state.primaryCrop };
+        const cropBox = element('div', 'jd-gallery-crop');
+        cropBox.append(element('small', 'jd-gallery-crop-title', `调整「${activeItem ? '当前选中备用图' : '原封面'}」构图焦点`));
+        for (const [axis, labelText] of [['x', '左右位置'], ['y', '上下位置']]) {
+            const row = element('label', 'jd-crop-label');
+            row.append(element('span', '', labelText));
+            const range = element('input');
+            range.type = 'range'; range.min = '0'; range.max = '100'; range.value = String(curPos[axis]);
+            range.addEventListener('input', () => {
+                curPos[axis] = Number(range.value);
+                const activeTileImg = grid.querySelector('.jd-gallery-tile.is-active img');
+                if (activeTileImg) activeTileImg.style.objectPosition = `${curPos.x}% ${curPos.y}%`;
+            });
+            range.addEventListener('change', () => {
+                const latest = readEntityGalleryState(entity);
+                if (activeItem) {
+                    const updated = latest.items.map(it => it.id === activeItem.id ? { ...it, x: curPos.x, y: curPos.y } : it);
+                    writeEntityGalleryState(entity, { items: updated });
+                } else {
+                    writeEntityGalleryState(entity, { primaryCrop: { x: curPos.x, y: curPos.y } });
+                }
+            });
+            row.append(range);
+            cropBox.append(row);
+        }
+
+        body.append(intro, bar, grid, cropBox);
+    };
+
+    renderGalleryModal();
+}
+
 function card(entity, shell) {
+    const s = settings();
+    const app = s.appearance;
     const item = element('article', `jd-story-card${entity.assistant ? ' jd-assistant-card' : ''}`); item.dataset.key = entity.key;
     const main = button('', 'jd-open-card', () => { if (!shell.organizing) choose(entity); }, `打开${entity.name}`); main.disabled = opening;
     const image = cover(entity); const count = element('span', 'jd-save-count');
@@ -853,13 +1192,13 @@ function card(entity, shell) {
     bottom.append(element('small', 'jd-last-played', entity.assistant ? '酒馆助手' : dateLabel(entity.last)), element('span', 'jd-card-action', '打开 ↗'));
     text.append(name, tags, bottom); main.append(image, text); item.append(main);
     const actions = element('div', 'jd-card-tools');
-    if (!entity.assistant) {
-        const pinned = isPinned(entity, settings());
+    if (app.showPin && !entity.assistant) {
+        const pinned = isPinned(entity, s);
         const pin = button('', 'jd-icon-button jd-pin', () => {
-            const s = settings();
-            const wasPinned = isPinned(entity, s);
-            s.pinned = s.pinned.filter(key => key !== entity.key);
-            if (!wasPinned) s.pinned.push(entity.key);
+            const cur = settings();
+            const wasPinned = isPinned(entity, cur);
+            cur.pinned = cur.pinned.filter(key => key !== entity.key);
+            if (!wasPinned) cur.pinned.push(entity.key);
             save();
             for (const view of shells) view.draw();
             shell.notice.textContent = `${entity.name}${wasPinned ? '已取消置顶' : '已置顶'}`;
@@ -868,11 +1207,25 @@ function card(entity, shell) {
         pin.setAttribute('aria-pressed', String(pinned));
         actions.append(pin);
     }
-    const favorite = button('', 'jd-icon-button jd-favorite', () => {
-        settings().favorites[entity.key] = !isFavorite(entity, settings()); save(); for (const view of shells) view.draw();
-    }, `收藏${entity.name}`);
-    favorite.setAttribute('aria-pressed', String(isFavorite(entity, settings()))); actions.append(favorite);
-    item.append(actions);
+    if (app.showFavorite) {
+        const favorite = button('', 'jd-icon-button jd-favorite', () => {
+            settings().favorites[entity.key] = !isFavorite(entity, settings()); save(); for (const view of shells) view.draw();
+        }, `收藏${entity.name}`);
+        favorite.setAttribute('aria-pressed', String(isFavorite(entity, s))); actions.append(favorite);
+    }
+    if (app.showCrop && entity.kind === 'char') {
+        const cropBtn = button('⌖', 'jd-icon-button jd-crop', () => editCrop(entity), `调整${entity.name}的封面位置`);
+        actions.append(cropBtn);
+    }
+    if (app.showGallery && entity.kind === 'char' && entity.id !== 'none') {
+        const galCount = Array.isArray(s.galleries?.[entity.key]?.items) ? s.galleries[entity.key].items.length : 0;
+        const galBtn = button('', 'jd-icon-button jd-gallery', () => editCoverGallery(entity), galCount > 0 ? `多封面图库（共 ${galCount + 1} 张）` : `上传多张封面立绘与轮换`);
+        if (galCount > 0) galBtn.setAttribute('aria-pressed', 'true');
+        actions.append(galBtn);
+    }
+    if (actions.children.length > 0) {
+        item.append(actions);
+    }
     shell.visible.set(entity.key, item);
     shell.organizer.decorateCard(item, main, entity);
     if (entity.kind !== 'assistant') {
@@ -884,6 +1237,7 @@ function card(entity, shell) {
 
 function createShelf(isHome = false) {
     const root = element('section', 'jd-bookshelf'); root.setAttribute('aria-label', '角色书架');
+    applyAppearanceToRoot(root);
     const toolbar = element('div', 'jd-shelf-toolbar');
     const navigation = element('div', 'jd-shelf-navigation');
     const tabs = element('div', 'jd-tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', '筛选角色');
@@ -937,17 +1291,26 @@ function createShelf(isHome = false) {
     sortControl.append(sort, sortMenu);
     navigation.append(tabs, sortControl);
     toolbar.append(navigation);
-    if (isHome) toolbar.append(button('原版首页', 'jd-tab jd-native-home', () => { dismissedHome = true; reconcileHome(); }));
+    let standaloneSettingsBtn = null;
+    if (isHome) {
+        const endGroup = element('div', 'jd-toolbar-end');
+        endGroup.append(button('原版首页', 'jd-tab jd-native-home', () => { dismissedHome = true; reconcileHome(); }));
+        standaloneSettingsBtn = button('设置', 'jd-tab jd-standalone-settings', openAppearanceDialog, '调整书架每行数量、圆角、右上角按钮与卡片信息显示');
+        standaloneSettingsBtn.hidden = isStMateInstalled();
+        endGroup.append(standaloneSettingsBtn);
+        toolbar.append(endGroup);
+    }
     toolbar.append(search);
     const info = element('div', 'jd-shelf-info'); const tally = element('span', 'jd-card-tally');
-    const refresh = button('刷新 ↻', 'jd-text-button', () => { invalidateArchiveData({ bumpAvatars: true }); for (const view of shells) view.draw(); });
+    const refresh = button('', 'jd-text-button jd-refresh-btn', () => { invalidateArchiveData({ bumpAvatars: true }); for (const view of shells) view.draw(); }, '刷新角色与存档列表');
+    refresh.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.3 6.4L3 16"/><path d="M3 20v-4h4"/><path d="M3 12a9 9 0 0 1 15.3-6.4L21 8"/><path d="M21 4v4h-4"/></svg>';
     const sortStatus = element('span', 'jd-sort-status'); sortStatus.setAttribute('role', 'status');
     const addCharacter = button('', 'jd-add-character', openNativeCharacterImporter, '从文件导入角色卡');
     addCharacter.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><polyline points="14 3 14 8 19 8"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>';
     const notice = element('p', 'jd-shelf-notice'); notice.setAttribute('role', 'status');
     const grid = element('div', 'jd-story-grid');
     const pager = element('nav', 'jd-pager'); pager.setAttribute('aria-label', '书架分页');
-    const shell = { root, grid, notice, ...shelfView(settings()), query: '', sortRun: 0,
+    const shell = { root, grid, notice, standaloneSettingsBtn, ...shelfView(settings()), query: '', sortRun: 0,
         entities: new Map(), visible: new Map(), countTargets: new Set(), visibility: null, dispose: null, draw: null };
     shell.remember = () => {
         shell.viewTouched = true;
@@ -1166,6 +1529,98 @@ function openNativeCharacterImporter() {
     else if (input) input.click();
     else report('当前酒馆没有找到原生角色卡导入入口。');
 }
+function openAppearanceDialog() {
+    const { modal, body } = dialog('角色书架外观设置');
+    const applyPatch = patch => {
+        const s = settings();
+        const prev = s.appearance;
+        const next = normalizeAppearance(patch === null ? DEFAULT_APPEARANCE : { ...prev, ...patch });
+        s.appearance = next;
+        save();
+        const toolsChanged =
+            prev.showPin !== next.showPin ||
+            prev.showFavorite !== next.showFavorite ||
+            prev.showCrop !== next.showCrop ||
+            prev.showGallery !== next.showGallery;
+        syncAllShellAppearances({ redrawCards: toolsChanged });
+        renderDialog();
+    };
+
+    const renderDialog = () => {
+        body.replaceChildren();
+        const app = settings().appearance;
+        const isCustom = Object.keys(DEFAULT_APPEARANCE).some(k => app[k] !== DEFAULT_APPEARANCE[k]);
+
+        const makeOptRow = (title, keyName, options) => {
+            const row = element('div', 'jd-app-row');
+            row.append(element('span', 'jd-app-label', title));
+            const pills = element('div', 'jd-app-pills');
+            for (const [val, text] of options) {
+                const active = app[keyName] === val;
+                const btn = button(text, `jd-app-pill${active ? ' is-active' : ''}`, () => {
+                    if (app[keyName] !== val) applyPatch({ [keyName]: val });
+                });
+                btn.setAttribute('aria-pressed', String(active));
+                pills.append(btn);
+            }
+            row.append(pills);
+            return row;
+        };
+
+        const makeToggleRow = (title, keyName, hint = '') => {
+            const label = element('label', 'jd-app-check');
+            const input = element('input');
+            input.type = 'checkbox';
+            input.checked = Boolean(app[keyName]);
+            input.addEventListener('change', () => applyPatch({ [keyName]: input.checked }));
+            const copy = element('span', 'jd-app-check-copy');
+            copy.append(element('span', 'jd-app-check-title', title));
+            if (hint) copy.append(element('small', 'jd-app-check-hint', hint));
+            label.append(input, copy);
+            return label;
+        };
+
+        const secLayout = element('div', 'jd-app-section');
+        secLayout.append(
+            element('div', 'jd-app-subhead', '卡片尺寸与外观'),
+            makeOptRow('手机端每行', 'mobileCols', [[2, '2 列（默认）'], [3, '3 列（小图）']]),
+            makeOptRow('电脑端每行', 'desktopCols', [[0, '自动'], [3, '3 列'], [4, '4 列'], [5, '5 列'], [6, '6 列']]),
+            makeOptRow('封面比例', 'coverRatio', [['3:4', '3:4 竖版'], ['1:1', '1:1 方形']]),
+            makeOptRow('卡片圆角', 'cardRadius', [[0, '直角'], [5, '微圆'], [10, '柔和'], [16, '圆润']]),
+        );
+
+        const secTools = element('div', 'jd-app-section');
+        secTools.append(
+            element('div', 'jd-app-subhead', '封面右上角操作按钮'),
+            makeOptRow('按钮样式', 'toolStyle', [['pill', '半透圆底'], ['bare', '极简无底'], ['mini', '小巧无底']]),
+            makeToggleRow('置顶按钮', 'showPin', '点一下即可置顶到书架最前'),
+            makeToggleRow('收藏按钮', 'showFavorite', '配合顶部「收藏」筛选快速找到常玩角色'),
+            makeToggleRow('调整封面（裁剪焦点）', 'showCrop', '拖拽调整构图位置或替换原始角色封面'),
+            makeToggleRow('多封面图库与轮换', 'showGallery', '上传多张立绘并开启回首页随机轮换（传完可随时关掉按钮）'),
+        );
+
+        const secMeta = element('div', 'jd-app-section');
+        secMeta.append(
+            element('div', 'jd-app-subhead', '卡片信息显示'),
+            makeToggleRow('封面左下角「存档数」', 'showSaveCount'),
+            makeToggleRow('角色标签行（Tags）', 'showTags'),
+            makeToggleRow('底部时间与「打开」栏', 'showBottomBar', '与标签行一并关闭即可变身极简画册墙'),
+        );
+
+        const foot = element('div', 'jd-dialog-footer');
+        const note = element('small', 'jd-app-foot-note', '全部修改实时生效，仅调整展示样式，不改动角色卡与存档。');
+        foot.append(note);
+        if (isCustom) {
+            foot.append(button('恢复默认', 'jd-secondary-button jd-app-reset', () => applyPatch(null)));
+        }
+        foot.append(button('完成', 'jd-primary-button jd-app-done', () => modal.close()));
+
+        body.append(secLayout, secTools, secMeta, foot);
+    };
+
+    renderDialog();
+}
+
 function openShelf() {
     if (!settings().enabled) {
         report('角色书架已在砚台总库中关闭。可重新开启模块后使用。');
@@ -1218,12 +1673,22 @@ function installControls() {
         content.append(element('small', 'jd-install-status', `已加载 · V${BOOKSHELF_VERSION} · 配色跟随当前酒馆主题`));
         const label = element('label', 'checkbox_label'); const check = element('input'); check.type = 'checkbox'; check.id = 'jd-bookshelf-enabled-check'; check.checked = settings().enabled;
         check.addEventListener('change', () => { settings().enabled = check.checked; dismissedHome = false; save(); updateEnabledUi(check.checked); scheduleHome(); globalThis.dispatchEvent?.(new CustomEvent('yantai:control:updated')); });
-        label.append(check, element('span', '', '启用角色书架功能（首页显示）'));
+        label.append(check, element('span', '', '启用角色书架（首页直接显示）'));
         const hideLabel = element('label', 'checkbox_label'); const hideCheck = element('input'); hideCheck.type = 'checkbox'; hideCheck.id = 'jd-bookshelf-hide-composer-check'; hideCheck.checked = settings().hideHomeComposer !== false;
         hideCheck.addEventListener('change', () => { settings().hideHomeComposer = hideCheck.checked; save(); syncHomeComposerClass(); });
-        hideLabel.append(hideCheck, element('span', '', '首页隐藏底部输入栏（取消勾选可在首页使用魔法棒）'));
-        content.append(label, hideLabel, button('打开书架', 'menu_button', openShelf), element('small', '', '封面右上角：图钉置顶、星号收藏、裁切调整封面。置顶按点击先后排列，其余可切换排序；点封面进入存档列表，右上角可新建聊天。'));
-        content.append(button('版本与更新', 'menu_button jd-version-open', showVersionManager));
+        hideLabel.append(hideCheck, element('span', '', '首页隐藏底部输入栏（取消勾选可在首页用魔法棒）'));
+        const actionRow = element('div', 'jd-settings-actions');
+        actionRow.append(
+            button('打开书架', 'menu_button jd-settings-btn', openShelf, '在当前页面以弹窗方式打开角色书架（适合对话中途速切角色）'),
+            button('外观设置', 'menu_button jd-settings-btn jd-appearance-open', openAppearanceDialog, '调整每行卡片数量、圆角、右上角按钮与卡片信息显示'),
+            button('版本与更新', 'menu_button jd-settings-btn jd-version-open', showVersionManager, '检查书架更新或一键回退历史版本'),
+        );
+        content.append(
+            label,
+            hideLabel,
+            actionRow,
+            element('small', 'jd-settings-note', '提示：勾上方开关即可用书架接管首页；对话中途点「打开书架」可弹窗速切角色，点「外观设置」可随时调整卡片大小、圆角与右上角按钮。'),
+        );
         drawer.append(header, content); panel.append(drawer); host.append(panel);
     }
     updateEnabledUi();
@@ -1261,7 +1726,15 @@ export function onEnable() {
         visitCoverPicks.clear();
         for (const shell of shells) shell.draw();
     };
+    onExternalAppearanceUpdated = () => {
+        syncAllShellAppearances({ redrawCards: true });
+    };
+    onControlRegistryUpdated = () => {
+        syncStandaloneSettingsButtons();
+    };
     globalThis.addEventListener?.('yantai:bookshelf:gallery-updated', onExternalGalleryUpdated);
+    globalThis.addEventListener?.('yantai:bookshelf:appearance-updated', onExternalAppearanceUpdated);
+    globalThis.addEventListener?.('yantai:control:updated', onControlRegistryUpdated);
     // Also supports enabling after APP_READY has already fired.
     lastActiveEntityKey = activeEntityKeyFromContext();
     ready();
@@ -1273,6 +1746,14 @@ export function onDisable() {
     if (onExternalGalleryUpdated) {
         globalThis.removeEventListener?.('yantai:bookshelf:gallery-updated', onExternalGalleryUpdated);
         onExternalGalleryUpdated = null;
+    }
+    if (onExternalAppearanceUpdated) {
+        globalThis.removeEventListener?.('yantai:bookshelf:appearance-updated', onExternalAppearanceUpdated);
+        onExternalAppearanceUpdated = null;
+    }
+    if (onControlRegistryUpdated) {
+        globalThis.removeEventListener?.('yantai:control:updated', onControlRegistryUpdated);
+        onControlRegistryUpdated = null;
     }
     unregisterControlModule();
     versionManager?.dispose(); versionManager = null;

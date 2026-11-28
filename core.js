@@ -3,6 +3,46 @@
 // The user-facing product name is 砚台; changing this key would reset shelves.
 export const MODULE = 'jingdu_bookshelf';
 export const DEFAULT_CROP = Object.freeze({ x: 50, y: 25 });
+export const DEFAULT_APPEARANCE = Object.freeze({
+    desktopCols: 0, // 0 = 自动(3~4列) | 3 | 4 | 5 | 6
+    mobileCols: 2, // 2(默认) | 3(小图紧凑)
+    coverRatio: '3:4', // '3:4' | '1:1'
+    cardRadius: 5, // 0 | 5 | 10 | 16
+    toolStyle: 'pill', // 'pill'(半透圆底) | 'bare'(极简无底) | 'mini'(小巧无底)
+    showPin: true,
+    showFavorite: true,
+    showCrop: false,
+    showGallery: false,
+    showSaveCount: true,
+    showTags: true,
+    showBottomBar: true,
+});
+const DESKTOP_COLS_ALLOWED = new Set([0, 3, 4, 5, 6]);
+const MOBILE_COLS_ALLOWED = new Set([2, 3]);
+const COVER_RATIOS_ALLOWED = new Set(['3:4', '1:1']);
+const CARD_RADIUS_ALLOWED = new Set([0, 5, 10, 16]);
+const TOOL_STYLES_ALLOWED = new Set(['pill', 'bare', 'mini']);
+export function normalizeAppearance(raw = {}) {
+    const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const dCols = Number(src.desktopCols);
+    const mCols = Number(src.mobileCols);
+    const rad = Number(src.cardRadius);
+    const pickBool = (val, fallback) => (typeof val === 'boolean' ? val : fallback);
+    return {
+        desktopCols: DESKTOP_COLS_ALLOWED.has(dCols) ? dCols : DEFAULT_APPEARANCE.desktopCols,
+        mobileCols: MOBILE_COLS_ALLOWED.has(mCols) ? mCols : DEFAULT_APPEARANCE.mobileCols,
+        coverRatio: COVER_RATIOS_ALLOWED.has(src.coverRatio) ? src.coverRatio : DEFAULT_APPEARANCE.coverRatio,
+        cardRadius: CARD_RADIUS_ALLOWED.has(rad) ? rad : DEFAULT_APPEARANCE.cardRadius,
+        toolStyle: TOOL_STYLES_ALLOWED.has(src.toolStyle) ? src.toolStyle : DEFAULT_APPEARANCE.toolStyle,
+        showPin: pickBool(src.showPin, DEFAULT_APPEARANCE.showPin),
+        showFavorite: pickBool(src.showFavorite, DEFAULT_APPEARANCE.showFavorite),
+        showCrop: pickBool(src.showCrop, DEFAULT_APPEARANCE.showCrop),
+        showGallery: pickBool(src.showGallery, DEFAULT_APPEARANCE.showGallery),
+        showSaveCount: pickBool(src.showSaveCount, DEFAULT_APPEARANCE.showSaveCount),
+        showTags: pickBool(src.showTags, DEFAULT_APPEARANCE.showTags),
+        showBottomBar: pickBool(src.showBottomBar, DEFAULT_APPEARANCE.showBottomBar),
+    };
+}
 export const TAG_SCOPE_PREFIX = 'tag:';
 export const NO_TAGS = '__yantai_no_tags__';
 export const tagScope = tag => `${TAG_SCOPE_PREFIX}${encodeURIComponent(String(tag))}`;

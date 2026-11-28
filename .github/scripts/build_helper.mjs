@@ -87,10 +87,10 @@ const oldEmbedded = extractEmbedded(old);
 const embedded = buildEmbedded(oldEmbedded);
 const next = {
     ...old,
-    name: '砚台 · 角色书架 V1.5.6（酒馆助手版）',
-    info: `# 砚台 · 角色书架 V1.5.6\n创意与测试：阿砚 · 代码：Codex\n原生兼容《美化-反色 3.8.7》等界面调色脚本（为 3:4 书架封面图自动挂上 data-th-color-preserve 官方保色标记，反色时不连带反色角色卡封面）；优化日间模式下置顶/收藏角标可见度并压平非博客小站主题首页首条隐藏欢迎块内边距；保留 810×1080 高清 WebP 封面缓存、多封面轮换与「首页隐藏底部输入栏」独立开关。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
+    name: '砚台 · 角色书架 V1.5.7（酒馆助手版）',
+    info: `# 砚台 · 角色书架 V1.5.7\n创意与测试：阿砚 · 代码：Codex\n新增「书架外观与卡片设置」：支持自定义电脑端每行 3~6 列（含自动）、手机端每行 2/3 列、3:4 竖版或 1:1 方形封面、圆角大小、右上角按钮样式（柔底圆钮/无底图标/迷你角标）、置顶/收藏/裁切/多封面 4 枚按钮独立显隐（含内置多封面图库管理弹窗，与《SillyTavern 伴侣》数据互通）及卡片存档数/标签/底部信息按需隐藏；精简工具栏刷新钮为纯图标，未装伴侣时在「原版首页」右侧直达设置并整合扩展抽屉操作行。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
 };
 next.content = rebuildContent(old.content, embedded);
-next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.6 · 酒馆助手版');
-write('releases/yantai-bookshelf-v1.5.6-helper.json', JSON.stringify(next, null, 2) + '\n');
-console.log(`built releases/yantai-bookshelf-v1.5.6-helper.json (${next.content.length} chars)`);
+next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.7 · 酒馆助手版');
+write('releases/yantai-bookshelf-v1.5.7-helper.json', JSON.stringify(next, null, 2) + '\n');
+console.log(`built releases/yantai-bookshelf-v1.5.7-helper.json (${next.content.length} chars)`);
