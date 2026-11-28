@@ -1,14 +1,8 @@
 # 砚台 · 角色书架
 
-V1.5.7 · 创意与测试：阿砚 · 代码：Codex
+V1.5.6 · 创意与测试：阿砚 · 代码：Codex
 
 让酒馆首页以 3:4 竖版角色卡展示，提供轻量角色分类与存档管理。颜色、字体跟随当前酒馆主题。原名「静读 · 角色书架」。
-
-## V1.5.7 更新
-
-- 新增 **「书架外观与卡片设置」**：支持自由调整电脑端每行 3~6 列（或自动）、手机端每行 2/3 列、封面 3:4 竖版或 1:1 方形、卡片圆角（直角/微圆/标准/大圆），以及右上角快捷按钮样式（柔底圆钮 / 无底图标 / 迷你角标）与置顶、收藏、裁切、多封面图库 4 枚按钮独立显隐；卡片底部存档数、标签和整条底部信息栏也可按需隐藏。
-- 独立书架内置轻量 **多封面图库管理弹窗**（上传/删图/开关轮换，与《砚台 · SillyTavern 伴侣》角色多封面数据完全互通）。
-- 优化入口与观感：刷新按钮精简为纯图标，扩展抽屉内操作钮整合为清爽单行；未安装《SillyTavern 伴侣》时在书架右上角「原版首页」右侧直接展示「设置」按钮，已安装伴侣的用户可直接从伴侣设置「配套增强 → 角色书架首页 → 设置」一站调节。
 
 ## V1.5.6 更新
 
@@ -77,7 +71,7 @@ https://github.com/ayan-atelier/yantai-bookshelf
 
 ### 酒馆助手版
 
-下载 [yantai-bookshelf-v1.5.7-helper.json](https://github.com/ayan-atelier/yantai-bookshelf/raw/refs/heads/main/releases/yantai-bookshelf-v1.5.7-helper.json)，导入酒馆助手的全局脚本库，开启全局脚本总开关和这份书架脚本，再刷新酒馆。
+下载 [yantai-bookshelf-v1.5.6-helper.json](https://github.com/ayan-atelier/yantai-bookshelf/raw/refs/heads/main/releases/yantai-bookshelf-v1.5.6-helper.json)，导入酒馆助手的全局脚本库，开启全局脚本总开关和这份书架脚本，再刷新酒馆。
 
 V1.4.1 及之后的助手版可在“版本与更新”中更新，需要助手提供 `getScriptTrees` / `updateScriptTreesWith` 接口（4.8.0 起）。更早的书架或不支持在线更新的助手版本可重新导入新版 JSON。
 
