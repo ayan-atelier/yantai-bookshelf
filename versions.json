@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.7",
+  "latest": "1.5.8",
   "releases": [
+    {
+      "version": "1.5.8",
+      "branch": "v1.5.8",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.8-helper.json",
+      "sha256": "8d78f719450ed8d89b3551bc1bb5fc7b1f140fedc273375dfd478a6fcba82ed1",
+      "notes": "修复「多封面图库」弹窗点击「+ 上传立绘」选图后静默无响应、立绘不显示的 Bug（修复浏览器实时 FileList 在清空 input.value 前未先转为数组导致传入空列表的问题），现在上传封面立绘可正常显示缩略图并开启随机轮换；同步加固反斜杠路径兼容与满额提示。"
+    },
     {
       "version": "1.5.7",
       "branch": "v1.5.7",

@@ -382,7 +382,7 @@ function imageSource(entity) {
 }
 function resolveSafeGalleryHref(rawUrl) {
     if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
-    const trimmed = rawUrl.trim();
+    const trimmed = rawUrl.trim().replace(/\\/g, '/');
     if (/^(?:javascript|data|vbscript):/i.test(trimmed)) return '';
     try {
         const parsed = new URL(trimmed.startsWith('/') ? trimmed.slice(1) : trimmed, appRoot);
@@ -1021,12 +1021,16 @@ function editCoverGallery(entity) {
                 });
                 if (!res.ok) throw new Error(`上传立绘失败（HTTP ${res.status}）`);
                 const payload = await res.json();
-                const relPath = typeof payload?.path === 'string' ? payload.path.trim() : '';
+                const relPath = typeof payload?.path === 'string' ? payload.path.trim().replace(/\\/g, '/') : '';
                 if (!relPath) throw new Error('服务端未返回有效图片路径');
                 const entry = { id: `cov_${stamp}`, url: relPath, x: 50, y: 25 };
                 nextItems.push(entry);
                 activeCoverId = entry.id;
                 addedCount += 1;
+            }
+            if (addedCount === 0) {
+                report('当前图库已满（最多 24 张）或未能读取所选图片。');
+                return;
             }
             const autoRandom = state.items.length === 0 && addedCount > 0 ? true : state.randomCover;
             writeEntityGalleryState(entity, {
@@ -1044,7 +1048,8 @@ function editCoverGallery(entity) {
     };
 
     uploadInput.addEventListener('change', () => {
-        const files = uploadInput.files;
+        // 必须先拷贝为普通数组再清空 input.value，否则浏览器会就地清空实时 FileList 导致静默空传
+        const files = Array.from(uploadInput.files || []);
         uploadInput.value = '';
         void handleUploadFiles(files);
     });
