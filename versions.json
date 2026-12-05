@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.8",
+  "latest": "1.5.9",
   "releases": [
+    {
+      "version": "1.5.9",
+      "branch": "v1.5.9",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.9-helper.json",
+      "sha256": "ac290a537e0ec0d8fe8a321ca11dc399f5dd7b1a4ba8d990054477b3c77f7473",
+      "notes": "修复替换角色卡面后每次重进酒馆仍回退显示旧卡面、必须点刷新才生效且重装插件无效的缓存 Bug：持久化记录角色封面版本戳（同步穿透浏览器缓存与 IndexedDB 缩略图缓存），换封面 / 编辑角色卡 / 点书架刷新时彻底清理对应 IndexedDB 旧缩略图并防并发写回，升级后自动清理旧版 v1 残留缓存。"
+    },
     {
       "version": "1.5.8",
       "branch": "v1.5.8",

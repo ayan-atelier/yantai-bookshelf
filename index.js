@@ -66,7 +66,8 @@ function settings() {
     const s = store[MODULE];
     if (typeof s.enabled !== 'boolean') s.enabled = true;
     if (typeof s.hideHomeComposer !== 'boolean') s.hideHomeComposer = true;
-    for (const key of ['favorites', 'aliases', 'crops', 'galleries']) if (!s[key] || typeof s[key] !== 'object' || Array.isArray(s[key])) s[key] = {};
+    for (const key of ['favorites', 'aliases', 'crops', 'galleries', 'avatarStamps']) if (!s[key] || typeof s[key] !== 'object' || Array.isArray(s[key])) s[key] = {};
+    if (typeof s.avatarEpoch !== 'number' || !Number.isFinite(s.avatarEpoch) || s.avatarEpoch < 0) s.avatarEpoch = 0;
     if (!Array.isArray(s.pinned)) s.pinned = [];
     s.sort = normalizeSort(s.sort);
     s.pageSize = pageSize(s.pageSize);
@@ -322,11 +323,45 @@ function invalidateEntityArchive(key) {
     fileCache.delete?.(key);
     detailCache.delete?.(key);
 }
-function invalidateArchiveData({ bumpAvatars = false } = {}) {
+function entityAvatarStamp(entity) {
+    if (!entity || entity.kind !== 'char') return avatarRevision;
+    const s = settings();
+    const per = Number(s.avatarStamps?.[entity.key]) || 0;
+    const epoch = Number(s.avatarEpoch) || 0;
+    return Math.max(per, epoch, avatarRevision);
+}
+function nextPersistentStamp(prev = 0) {
+    const now = Date.now();
+    return now > prev ? now : prev + 1;
+}
+function invalidateArchiveData({ bumpAvatars = false, entityKey: targetKey = '', entityId = '', persistAvatars = false } = {}) {
     cardsRevision++;
     if (bumpAvatars) {
         avatarRevision++;
-        coverThumbCache.invalidateAllMemoryUrls();
+        const cleanId = typeof entityId === 'string' && entityId.trim()
+            ? entityId.trim()
+            : typeof targetKey === 'string' && targetKey.startsWith('char:')
+                ? targetKey.slice(5).trim()
+                : '';
+        const cleanKey = typeof targetKey === 'string' && targetKey.trim()
+            ? targetKey.trim()
+            : cleanId ? entityKey('char', cleanId) : '';
+        if (cleanId) {
+            if (persistAvatars && cleanKey) {
+                const s = settings();
+                const prev = Number(s.avatarStamps[cleanKey]) || 0;
+                s.avatarStamps[cleanKey] = nextPersistentStamp(prev);
+                save();
+            }
+            void coverThumbCache.deleteEntityCache(cleanId);
+        } else {
+            if (persistAvatars) {
+                const s = settings();
+                s.avatarEpoch = nextPersistentStamp(Number(s.avatarEpoch) || 0);
+                save();
+            }
+            void coverThumbCache.clearAllCache();
+        }
     }
     counts.clear(); fileCache.clear(); detailCache.clear();
 }
@@ -395,10 +430,11 @@ function resolveEntityCoverChoice(entity) {
     const s = settings();
     const baseSrc = imageSource(entity);
     const baseCrop = s.crops[entity.key] || DEFAULT_CROP;
+    const stamp = entityAvatarStamp(entity);
     const primary = baseSrc
         ? {
             id: 'primary',
-            src: entity.kind === 'char' ? `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}yantai=${avatarRevision}` : baseSrc,
+            src: entity.kind === 'char' ? `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}yantai=${stamp}` : baseSrc,
             crop: `${bounded(baseCrop.x, 50)}% ${bounded(baseCrop.y, 25)}%`,
             fallbackSrc: '',
         }
@@ -457,7 +493,7 @@ function cover(entity, className = 'jd-cover') {
             chosenSrc: chosen.src,
             fallbackSrc: chosen.fallbackSrc || '',
             baseHref: appRoot.href,
-            avatarRevision,
+            avatarRevision: entityAvatarStamp(entity),
             dataSize: Number(charMeta?.data_size) || 0,
         });
     }
@@ -899,7 +935,7 @@ async function replaceCharacterAvatar(entity, file) {
         method: 'POST', headers: api.getRequestHeaders?.({ omitContentType: true }) || ctx().getRequestHeaders?.({ omitContentType: true }) || {}, body: form, cache: 'no-cache',
     });
     if (!response.ok) throw new Error('当前酒馆未提供换封面接口，请使用原生角色编辑页。');
-    invalidateArchiveData({ bumpAvatars: true });
+    invalidateArchiveData({ bumpAvatars: true, entityKey: entity.key, entityId: entity.id, persistAvatars: true });
     for (const shell of shells) shell.draw();
 }
 
@@ -1129,7 +1165,7 @@ function editCoverGallery(entity) {
         if (baseSrc) {
             grid.append(makeThumb({
                 id: 'primary',
-                src: `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}yantai=${avatarRevision}`,
+                src: `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}yantai=${entityAvatarStamp(entity)}`,
                 x: state.primaryCrop.x,
                 y: state.primaryCrop.y,
                 badge: '原封面',
@@ -1307,7 +1343,7 @@ function createShelf(isHome = false) {
     }
     toolbar.append(search);
     const info = element('div', 'jd-shelf-info'); const tally = element('span', 'jd-card-tally');
-    const refresh = button('', 'jd-text-button jd-refresh-btn', () => { invalidateArchiveData({ bumpAvatars: true }); for (const view of shells) view.draw(); }, '刷新角色与存档列表');
+    const refresh = button('', 'jd-text-button jd-refresh-btn', () => { invalidateArchiveData({ bumpAvatars: true, persistAvatars: true }); for (const view of shells) view.draw(); }, '刷新角色与存档列表');
     refresh.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.3 6.4L3 16"/><path d="M3 20v-4h4"/><path d="M3 12a9 9 0 0 1 15.3-6.4L21 8"/><path d="M21 4v4h-4"/></svg>';
     const sortStatus = element('span', 'jd-sort-status'); sortStatus.setAttribute('role', 'status');
     const addCharacter = button('', 'jd-add-character', openNativeCharacterImporter, '从文件导入角色卡');
@@ -1719,15 +1755,30 @@ export function onEnable() {
         document.querySelectorAll('.jd-shelf-dialog[open]').forEach(d => d.close());
         scheduleHome();
     });
-    for (const type of [types.CHARACTER_EDITED, types.CHARACTERS_IMPORTED]) subscribe(type, () => {
-        invalidateArchiveData({ bumpAvatars: true }); for (const shell of shells) shell.draw(); scheduleHome();
+    for (const type of [types.CHARACTER_EDITED, types.CHARACTERS_IMPORTED]) subscribe(type, payload => {
+        const editedAvatar = type === types.CHARACTER_EDITED
+            ? (
+                payload?.detail?.character?.avatar ||
+                payload?.character?.avatar ||
+                (typeof payload?.detail?.id === 'number' ? ctx().characters?.[payload.detail.id]?.avatar : '') ||
+                ''
+            )
+            : '';
+        invalidateArchiveData({
+            bumpAvatars: true,
+            entityKey: editedAvatar ? entityKey('char', editedAvatar) : '',
+            entityId: editedAvatar,
+            persistAvatars: true,
+        });
+        for (const shell of shells) shell.draw(); scheduleHome();
     });
     for (const type of [types.CHARACTER_DELETED, types.CHARACTER_DUPLICATED, types.CHAT_DELETED, types.GROUP_CHAT_DELETED, types.CHAT_RENAMED, types.CHAT_CREATED]) subscribe(type, () => {
         invalidateArchiveData(); for (const shell of shells) shell.draw(); scheduleHome();
     });
     onExternalGalleryUpdated = event => {
         const bump = Boolean(event?.detail?.bumpAvatars);
-        invalidateArchiveData({ bumpAvatars: bump });
+        const extKey = typeof event?.detail?.entityKey === 'string' ? event.detail.entityKey : '';
+        invalidateArchiveData({ bumpAvatars: bump, entityKey: bump ? extKey : '', persistAvatars: bump });
         visitCoverPicks.clear();
         for (const shell of shells) shell.draw();
     };

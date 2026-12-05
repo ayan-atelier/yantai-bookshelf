@@ -1,8 +1,12 @@
 # 砚台 · 角色书架
 
-V1.5.8 · 创意与测试：阿砚 · 代码：Codex
+V1.5.9 · 创意与测试：阿砚 · 代码：Codex
 
 让酒馆首页以 3:4 竖版角色卡展示，提供轻量角色分类与存档管理。颜色、字体跟随当前酒馆主题。原名「静读 · 角色书架」。
+
+## V1.5.9 更新
+
+- 修复替换角色卡面后每次重进酒馆仍回退显示旧卡面、必须点刷新才生效且重装插件无效的缓存 Bug：持久化记录角色封面版本戳（同时穿透浏览器图片缓存与 IndexedDB 缩略图缓存），换封面 / 编辑角色卡 / 点书架刷新时彻底清理对应 IndexedDB 旧缩略图并防并发写回，且升级后自动清空历史 v1 残留旧图缓存，开箱即恢复最新卡面。
 
 ## V1.5.8 更新
 
@@ -81,7 +85,7 @@ https://github.com/ayan-atelier/yantai-bookshelf
 
 ### 酒馆助手版
 
-下载 [yantai-bookshelf-v1.5.7-helper.json](https://github.com/ayan-atelier/yantai-bookshelf/raw/refs/heads/main/releases/yantai-bookshelf-v1.5.7-helper.json)，导入酒馆助手的全局脚本库，开启全局脚本总开关和这份书架脚本，再刷新酒馆。
+下载 [yantai-bookshelf-v1.5.9-helper.json](https://github.com/ayan-atelier/yantai-bookshelf/raw/refs/heads/main/releases/yantai-bookshelf-v1.5.9-helper.json)，导入酒馆助手的全局脚本库，开启全局脚本总开关和这份书架脚本，再刷新酒馆。
 
 V1.4.1 及之后的助手版可在“版本与更新”中更新，需要助手提供 `getScriptTrees` / `updateScriptTreesWith` 接口（4.8.0 起）。更早的书架或不支持在线更新的助手版本可重新导入新版 JSON。
 

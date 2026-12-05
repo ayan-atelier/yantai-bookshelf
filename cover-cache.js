@@ -3,6 +3,7 @@
  * WebView / Safari bitmap memory while preserving crisp 3:4 Retina cover quality.
  */
 export const COVER_CACHE_DB = 'yantai-bookshelf-covers-v1';
+export const COVER_CACHE_DB_VERSION = 2;
 export const COVER_CACHE_STORE = 'thumbs';
 export const COVER_MAX_WIDTH = 810;
 export const COVER_MAX_HEIGHT = 1080;
@@ -58,11 +59,17 @@ export function createCoverThumbnailCache({
     const keyByEntity = new Map();
     const inflightEncode = new Set();
     const encodeQueue = [];
+    const entitySeq = new Map();
+    let globalSeq = 0;
     let activeEncodes = 0;
     let dbPromise = null;
     let dbDisabled = false;
     let disposed = false;
     let pruneScheduled = false;
+
+    function currentEntityEpoch(entityId) {
+        return `${globalSeq}:${entitySeq.get(entityId) || 0}`;
+    }
 
     function canUseIdb() {
         return Boolean(!dbDisabled && !disposed && indexedDBImpl && typeof indexedDBImpl.open === 'function');
@@ -77,13 +84,19 @@ export function createCoverThumbnailCache({
         if (dbPromise) return dbPromise;
         dbPromise = new Promise(resolve => {
             try {
-                const req = indexedDBImpl.open(COVER_CACHE_DB, 1);
-                req.onupgradeneeded = () => {
+                const req = indexedDBImpl.open(COVER_CACHE_DB, COVER_CACHE_DB_VERSION);
+                req.onupgradeneeded = event => {
                     const db = req.result;
                     if (!db.objectStoreNames.contains(COVER_CACHE_STORE)) {
                         const store = db.createObjectStore(COVER_CACHE_STORE, { keyPath: 'key' });
                         store.createIndex('byEntity', 'entityId', { unique: false });
                         store.createIndex('byTime', 'ts', { unique: false });
+                    } else if ((Number(event?.oldVersion) || 0) < 2) {
+                        // Purge legacy v1 entries whose keys used volatile in-memory avatarRevision=0
+                        // and could trap old replaced avatars across page reloads.
+                        try {
+                            req.transaction?.objectStore?.(COVER_CACHE_STORE)?.clear?.();
+                        } catch {}
                     }
                 };
                 req.onsuccess = () => {
@@ -176,6 +189,70 @@ export function createCoverThumbnailCache({
                 tx.objectStore(COVER_CACHE_STORE).delete(key);
                 tx.oncomplete = () => resolve();
                 tx.onerror = () => resolve();
+            } catch {
+                resolve();
+            }
+        });
+    }
+
+    async function deleteEntityCache(entityId) {
+        const cleanId = typeof entityId === 'string' ? entityId.trim() : '';
+        if (!cleanId) return;
+        entitySeq.set(cleanId, (entitySeq.get(cleanId) || 0) + 1);
+        const trackedKey = keyByEntity.get(cleanId);
+        if (trackedKey) {
+            keyByEntity.delete(cleanId);
+            const trackedUrl = memoryUrls.get(trackedKey);
+            if (trackedUrl) {
+                memoryUrls.delete(trackedKey);
+                try { urlImpl?.revokeObjectURL?.(trackedUrl); } catch {}
+            }
+        }
+        const keyPrefix = `char:${cleanId}|`;
+        for (const [k, u] of [...memoryUrls.entries()]) {
+            if (k.startsWith(keyPrefix)) {
+                memoryUrls.delete(k);
+                try { urlImpl?.revokeObjectURL?.(u); } catch {}
+            }
+        }
+        const db = await openDb();
+        if (!db) return;
+        await new Promise(resolve => {
+            try {
+                const tx = db.transaction(COVER_CACHE_STORE, 'readwrite');
+                const store = tx.objectStore(COVER_CACHE_STORE);
+                if (store.indexNames.contains('byEntity')) {
+                    const idxReq = store.index('byEntity').openCursor(cleanId);
+                    idxReq.onsuccess = () => {
+                        const cursor = idxReq.result;
+                        if (cursor) {
+                            cursor.delete();
+                            cursor.continue();
+                        }
+                    };
+                }
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => resolve();
+                tx.onabort = () => resolve();
+            } catch {
+                resolve();
+            }
+        });
+    }
+
+    async function clearAllCache() {
+        globalSeq += 1;
+        entitySeq.clear();
+        invalidateAllMemoryUrls();
+        const db = await openDb();
+        if (!db) return;
+        await new Promise(resolve => {
+            try {
+                const tx = db.transaction(COVER_CACHE_STORE, 'readwrite');
+                tx.objectStore(COVER_CACHE_STORE).clear();
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => resolve();
+                tx.onabort = () => resolve();
             } catch {
                 resolve();
             }
@@ -284,12 +361,13 @@ export function createCoverThumbnailCache({
         const dims = computeCoverTargetDimensions(natW, natH);
         if (!dims.shouldCache) return;
 
+        const expectedEpoch = currentEntityEpoch(entityId);
         inflightEncode.add(key);
         encodeQueue.push(async () => {
             try {
-                if (disposed || memoryUrls.has(key)) return;
+                if (disposed || memoryUrls.has(key) || currentEntityEpoch(entityId) !== expectedEpoch) return;
                 const blob = await encodeImageElementToBlob(imgEl, dims.width, dims.height);
-                if (!blob || disposed) return;
+                if (!blob || disposed || currentEntityEpoch(entityId) !== expectedEpoch) return;
                 rememberMemoryBlobUrl(key, entityId, blob);
                 await writeCachedBlob(key, entityId, blob, dims.width, dims.height);
             } finally {
@@ -364,9 +442,10 @@ export function createCoverThumbnailCache({
             { once: true },
         );
 
+        const readEpoch = currentEntityEpoch(entity.id);
         void readCachedBlob(key).then(blob => {
             if (disposed) return;
-            if (blob) {
+            if (blob && currentEntityEpoch(entity.id) === readEpoch) {
                 const blobUrl = rememberMemoryBlobUrl(key, entity.id, blob);
                 if (blobUrl) {
                     imgEl.dataset.jdThumbBlob = '1';
@@ -399,6 +478,8 @@ export function createCoverThumbnailCache({
 
     return {
         attachCoverImage,
+        deleteEntityCache,
+        clearAllCache,
         invalidateAllMemoryUrls,
         dispose,
     };
