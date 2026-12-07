@@ -16,6 +16,7 @@ export const DEFAULT_APPEARANCE = Object.freeze({
     showSaveCount: true,
     showTags: true,
     showBottomBar: true,
+    directOpenLatest: false,
 });
 const DESKTOP_COLS_ALLOWED = new Set([0, 3, 4, 5, 6]);
 const MOBILE_COLS_ALLOWED = new Set([2, 3]);
@@ -41,6 +42,7 @@ export function normalizeAppearance(raw = {}) {
         showSaveCount: pickBool(src.showSaveCount, DEFAULT_APPEARANCE.showSaveCount),
         showTags: pickBool(src.showTags, DEFAULT_APPEARANCE.showTags),
         showBottomBar: pickBool(src.showBottomBar, DEFAULT_APPEARANCE.showBottomBar),
+        directOpenLatest: pickBool(src.directOpenLatest, DEFAULT_APPEARANCE.directOpenLatest),
     };
 }
 export const TAG_SCOPE_PREFIX = 'tag:';

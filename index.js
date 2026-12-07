@@ -92,6 +92,8 @@ function applyAppearanceToRoot(rootEl, app = settings().appearance) {
     else delete rootEl.dataset.jdHideTags;
     if (!norm.showBottomBar) rootEl.dataset.jdHideBottom = '1';
     else delete rootEl.dataset.jdHideBottom;
+    if (norm.directOpenLatest) rootEl.dataset.jdDirectOpen = '1';
+    else delete rootEl.dataset.jdDirectOpen;
 }
 function syncAllShellAppearances({ redrawCards = false } = {}) {
     const app = settings().appearance;
@@ -131,7 +133,8 @@ function registerControlModule() {
                 prev.showPin !== next.showPin ||
                 prev.showFavorite !== next.showFavorite ||
                 prev.showCrop !== next.showCrop ||
-                prev.showGallery !== next.showGallery;
+                prev.showGallery !== next.showGallery ||
+                prev.directOpenLatest !== next.directOpenLatest;
             syncAllShellAppearances({ redrawCards: toolsChanged });
             return { ...next };
         },
@@ -549,6 +552,7 @@ async function openNative(entity, filename = null) {
 function choose(entity) {
     if (opening) return;
     if (entity.kind === 'assistant') return safeAction(() => openNative(entity));
+    if (settings().appearance.directOpenLatest) return safeAction(() => openNative(entity));
     showArchives(entity, fileCache.peek(entity.key));
 }
 async function newChat(entity) {
@@ -579,7 +583,7 @@ function updateCounts(key, count) {
         const badge = item.querySelector('.jd-save-count');
         if (badge) badge.textContent = count === null ? '查看存档' : count ? `${count} 个存档` : '开始新故事';
         const action = item.querySelector('.jd-card-action');
-        if (action) action.textContent = '查看存档 ↗';
+        if (action) action.textContent = settings().appearance.directOpenLatest ? '续聊 ↗' : '查看存档 ↗';
     }
 }
 
@@ -1222,15 +1226,23 @@ function card(entity, shell) {
     const s = settings();
     const app = s.appearance;
     const item = element('article', `jd-story-card${entity.assistant ? ' jd-assistant-card' : ''}`); item.dataset.key = entity.key;
-    const main = button('', 'jd-open-card', () => { if (!shell.organizing) choose(entity); }, `打开${entity.name}`); main.disabled = opening;
+    const main = button('', 'jd-open-card', event => {
+        if (shell.organizing) return;
+        if (settings().appearance.directOpenLatest && entity.kind !== 'assistant' && event?.target?.closest?.('.jd-save-count')) {
+            showArchives(entity, fileCache.peek(entity.key));
+            return;
+        }
+        choose(entity);
+    }, app.directOpenLatest && !entity.assistant ? `继续${entity.name}的最新存档` : `打开${entity.name}`); main.disabled = opening;
     const image = cover(entity); const count = element('span', 'jd-save-count');
     count.textContent = entity.kind === 'assistant' ? '随时开始' : Number.isFinite(counts.get(entity.key)) ? `${counts.get(entity.key)} 个存档` : '查看存档';
+    if (app.directOpenLatest && entity.kind !== 'assistant') count.title = '点击查看该角色的存档列表';
     image.append(count);
     const text = element('div', 'jd-card-body');
     const name = element('h3', '', entity.name); name.title = entity.name;
     const tags = element('p', 'jd-card-tags', entity.assistant ? '随手聊聊 · 工具' : entity.tags.slice(0, 2).join(' / ') || (entity.kind === 'group' ? '群像故事' : '角色故事'));
     const bottom = element('div', 'jd-card-bottom');
-    bottom.append(element('small', 'jd-last-played', entity.assistant ? '酒馆助手' : dateLabel(entity.last)), element('span', 'jd-card-action', '打开 ↗'));
+    bottom.append(element('small', 'jd-last-played', entity.assistant ? '酒馆助手' : dateLabel(entity.last)), element('span', 'jd-card-action', app.directOpenLatest && !entity.assistant ? '续聊 ↗' : '打开 ↗'));
     text.append(name, tags, bottom); main.append(image, text); item.append(main);
     const actions = element('div', 'jd-card-tools');
     if (app.showPin && !entity.assistant) {
@@ -1582,7 +1594,8 @@ function openAppearanceDialog() {
             prev.showPin !== next.showPin ||
             prev.showFavorite !== next.showFavorite ||
             prev.showCrop !== next.showCrop ||
-            prev.showGallery !== next.showGallery;
+            prev.showGallery !== next.showGallery ||
+            prev.directOpenLatest !== next.directOpenLatest;
         syncAllShellAppearances({ redrawCards: toolsChanged });
         renderDialog();
     };
@@ -1648,15 +1661,25 @@ function openAppearanceDialog() {
             makeToggleRow('底部时间与「打开」栏', 'showBottomBar', '与标签行一并关闭即可变身极简画册墙'),
         );
 
+        const secBehavior = element('div', 'jd-app-section');
+        secBehavior.append(
+            element('div', 'jd-app-subhead', '打开方式'),
+            makeToggleRow(
+                '点击卡片直接进入最新存档',
+                'directOpenLatest',
+                '默认关闭（先弹出存档列表）；开启后点卡片直接续聊最新存档，想切其他存档时点封面左下角「存档数」即可。',
+            ),
+        );
+
         const foot = element('div', 'jd-dialog-footer');
-        const note = element('small', 'jd-app-foot-note', '全部修改实时生效，仅调整展示样式，不改动角色卡与存档。');
+        const note = element('small', 'jd-app-foot-note', '全部修改实时生效，仅调整展示与打开方式，不改动角色卡与存档。');
         foot.append(note);
         if (isCustom) {
             foot.append(button('恢复默认', 'jd-secondary-button jd-app-reset', () => applyPatch(null)));
         }
         foot.append(button('完成', 'jd-primary-button jd-app-done', () => modal.close()));
 
-        body.append(secLayout, secTools, secMeta, foot);
+        body.append(secLayout, secTools, secMeta, secBehavior, foot);
     };
 
     renderDialog();

@@ -251,6 +251,8 @@ body.jd-bookshelf-home-active.jd-bookshelf-hide-composer:not(.stm-show-home-comp
 /* Customizable bookshelf layout, corner tools, card metadata & cover gallery modal. */
 .jd-bookshelf[data-jd-ratio="1:1"] .jd-cover{aspect-ratio:1/1;}
 .jd-bookshelf[data-jd-hide-count="1"] .jd-save-count{display:none!important;}
+.jd-bookshelf[data-jd-direct-open="1"] .jd-story-card:not(.jd-assistant-card) .jd-save-count{cursor:pointer;transition:border-color .14s ease,filter .14s ease;}
+.jd-bookshelf[data-jd-direct-open="1"] .jd-story-card:not(.jd-assistant-card) .jd-save-count:hover{border-color:currentColor;filter:brightness(1.08);}
 .jd-bookshelf[data-jd-hide-tags="1"] .jd-card-tags{display:none!important;}
 .jd-bookshelf[data-jd-hide-bottom="1"] .jd-card-bottom{display:none!important;}
 .jd-bookshelf[data-jd-hide-tags="1"][data-jd-hide-bottom="1"] .jd-card-body{padding-top:10px;padding-bottom:10px;}

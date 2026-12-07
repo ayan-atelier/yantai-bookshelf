@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.9",
+  "latest": "1.5.10",
   "releases": [
+    {
+      "version": "1.5.10",
+      "branch": "v1.5.10",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.10-helper.json",
+      "sha256": "222709eefc6656f0f0aad4439ac1ec548067c57acfc52edc2acfda9b65899d5b",
+      "notes": "书架设置新增「点击卡片直接进入最新存档」可选开关（默认关闭）：开启后点击角色或群聊卡片直接续聊最新存档（未开聊过的新卡自动进入首楼开场白），需要查看或切换其他存档时点击封面左下角「存档数」标签即可随时打开存档列表，并与《SillyTavern 伴侣》的角色书架设置面板实时互通。"
+    },
     {
       "version": "1.5.9",
       "branch": "v1.5.9",
