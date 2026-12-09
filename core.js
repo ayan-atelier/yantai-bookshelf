@@ -243,10 +243,87 @@ export function selectedEntityMatches(context, entity) {
     return context.groupId == null && context.characterId != null && context.characters?.[context.characterId]?.avatar === entity.id;
 }
 
+const CHAT_SAVE_IDLE_TIMEOUT_MS = 15000;
+const CHAT_SAVE_POLL_MS = 50;
+const CHAT_SWITCH_RETRY_DELAYS_MS = Object.freeze([400, 800, 1200]);
+
+function isConditionTimeoutError(error) {
+    return /timed out waiting for condition/i.test(String(error?.message || error || ''));
+}
+
+async function waitForChatSaveIdle(api, timeoutMs = CHAT_SAVE_IDLE_TIMEOUT_MS, pollMs = CHAT_SAVE_POLL_MS) {
+    if (!api?.isChatSaving) return true;
+    const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
+    while (api?.isChatSaving) {
+        if (Date.now() >= deadline) return false;
+        await new Promise(resolve => setTimeout(resolve, pollMs));
+    }
+    return true;
+}
+
+async function runChatOpenWithSaveRetry(openFn, api, { timeoutMs = CHAT_SAVE_IDLE_TIMEOUT_MS, pollMs = CHAT_SAVE_POLL_MS, retryDelays = CHAT_SWITCH_RETRY_DELAYS_MS } = {}) {
+    if (!(await waitForChatSaveIdle(api, timeoutMs, pollMs))) {
+        throw new Error('存档正在保存中，等待超时，请稍后再试');
+    }
+    let lastError;
+    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+        try {
+            await openFn();
+            return;
+        } catch (error) {
+            lastError = error;
+            const retryable = isConditionTimeoutError(error) || Boolean(api?.isChatSaving);
+            if (!retryable || attempt >= retryDelays.length) break;
+            const sawBusy = Boolean(api?.isChatSaving);
+            if (sawBusy) {
+                if (!(await waitForChatSaveIdle(api, timeoutMs, pollMs))) {
+                    throw new Error('存档正在保存中，等待超时，请稍后再试');
+                }
+            } else {
+                // Host (e.g. TauriTavern) may hold an internal save lock not mirrored on api.isChatSaving.
+                const delayMs = Number(retryDelays[attempt]) || 0;
+                if (delayMs > 0) await new Promise(resolve => setTimeout(resolve, delayMs));
+            }
+        }
+    }
+    if (isConditionTimeoutError(lastError)) {
+        throw new Error('酒馆仍在保存大体积存档，请稍等一两秒后再点一次');
+    }
+    throw lastError;
+}
+
+async function persistCharacterChatPointer(context, entity, targetName, api, { timeoutMs = CHAT_SAVE_IDLE_TIMEOUT_MS, pollMs = CHAT_SAVE_POLL_MS } = {}) {
+    const doc = globalThis.document;
+    if (!doc || typeof api?.createOrEditCharacter !== 'function') return;
+    const form = doc.getElementById?.('form_create');
+    const avatarPole = doc.getElementById?.('avatar_url_pole');
+    const chatPole = doc.getElementById?.('selected_chat_pole');
+    if (!form || !avatarPole || !chatPole) return;
+    if (form.getAttribute?.('actiontype') !== 'editcharacter' || avatarPole.value !== entity.id) return;
+    chatPole.value = targetName;
+    if (!(await waitForChatSaveIdle(api, timeoutMs, pollMs))) return;
+    if (!selectedEntityMatches(context(), entity) || fileStem(context().getCurrentChatId()) !== targetName) return;
+    if (form.getAttribute?.('actiontype') !== 'editcharacter' || avatarPole.value !== entity.id) return;
+    chatPole.value = targetName;
+    try {
+        const evt = typeof CustomEvent === 'function' ? new CustomEvent('newChat') : { type: 'newChat' };
+        await api.createOrEditCharacter(evt);
+    } catch (error) {
+        console.warn('[砚台书架] 持久化默认存档指针失败（已成功打开目标存档）', error);
+    }
+}
+
 // Native selection must succeed before a filename may be opened. The native
 // selectors can silently return while another chat is saving/generating.
-export async function switchNativeChat({ context, entity, filename = null, api, groups, openAssistant }) {
-    if (api.is_send_press || groups.is_group_generating || api.isChatSaving) throw new Error('酒馆正在生成或保存，请稍后再切换存档');
+export async function switchNativeChat({
+    context, entity, filename = null, api, groups, openAssistant,
+    saveWaitMs = CHAT_SAVE_IDLE_TIMEOUT_MS, savePollMs = CHAT_SAVE_POLL_MS, retryDelays = CHAT_SWITCH_RETRY_DELAYS_MS,
+}) {
+    if (api.is_send_press || groups.is_group_generating) throw new Error('酒馆正在生成中，请稍后再切换存档');
+    if (api.isChatSaving && !(await waitForChatSaveIdle(api, saveWaitMs, savePollMs))) {
+        throw new Error('酒馆正在保存存档，请稍后再切换');
+    }
+    const targetName = filename ? fileStem(filename) : null;
     if (entity.kind === 'assistant') {
         await openAssistant();
         if (context().characterId == null && context().groupId == null) throw new Error('助手暂时未能打开');
@@ -256,21 +333,71 @@ export async function switchNativeChat({ context, entity, filename = null, api, 
         if (!group) throw new Error('群聊已不存在，请刷新书架');
         if (!selectedEntityMatches(context(), entity)) await groups.openGroupById(group.id);
         if (!selectedEntityMatches(context(), entity)) throw new Error('酒馆正在保存或生成，请稍后再切换');
-        if (filename && !findGroup()?.chats?.some(name => fileStem(name) === filename)) throw new Error('这份群聊存档已不在列表中，请刷新后重选');
-        if (filename && findGroup().chat_id !== filename) await context().openGroupChat(group.id, filename);
+        const activeGroup = findGroup();
+        const exactChat = targetName ? activeGroup?.chats?.find(name => fileStem(name) === targetName) : null;
+        if (targetName && !exactChat) throw new Error('这份群聊存档已不在列表中，请刷新后重选');
+        if (targetName && fileStem(activeGroup.chat_id) !== targetName) {
+            await runChatOpenWithSaveRetry(() => context().openGroupChat(group.id, exactChat), api, { timeoutMs: saveWaitMs, pollMs: savePollMs, retryDelays });
+        }
         api.setActiveGroup?.(group.id); context().saveSettingsDebounced?.();
     } else {
-        const index = (context().characters || []).findIndex(c => c.avatar === entity.id);
+        const findIndex = () => (context().characters || []).findIndex(c => c.avatar === entity.id);
+        const index = findIndex();
         if (index < 0) throw new Error('角色已不存在，请刷新书架');
         if (typeof context().selectCharacterById !== 'function' || typeof context().openCharacterChat !== 'function') throw new Error('当前酒馆缺少原生存档接口，请更新酒馆后重试');
-        await context().selectCharacterById(index, { switchMenu: false });
-        if (!selectedEntityMatches(context(), entity)) throw new Error('酒馆正在保存或生成，请稍后再切换');
-        if (filename && context().getCurrentChatId() !== filename) await context().openCharacterChat(filename);
+
+        if (selectedEntityMatches(context(), entity)) {
+            if (targetName && fileStem(context().getCurrentChatId()) !== targetName) {
+                await runChatOpenWithSaveRetry(() => context().openCharacterChat(targetName), api, { timeoutMs: saveWaitMs, pollMs: savePollMs, retryDelays });
+            }
+        } else {
+            let pretargeted = false;
+            let prevChat;
+            let pretargetedChar = null;
+            if (targetName) {
+                if (typeof api.unshallowCharacter === 'function') {
+                    try { await api.unshallowCharacter(index); } catch {}
+                }
+                const freshIndex = findIndex();
+                const charObj = freshIndex >= 0 ? context().characters?.[freshIndex] : null;
+                if (charObj && fileStem(charObj.chat) !== targetName) {
+                    prevChat = charObj.chat;
+                    pretargetedChar = charObj;
+                    charObj.chat = targetName;
+                    pretargeted = true;
+                }
+            }
+            const selectIndex = findIndex();
+            if (selectIndex < 0) {
+                if (pretargeted && pretargetedChar) pretargetedChar.chat = prevChat;
+                throw new Error('角色已不存在，请刷新书架');
+            }
+            try {
+                const selectOpts = targetName ? { switchMenu: false, chatFile: targetName } : { switchMenu: false };
+                await context().selectCharacterById(selectIndex, selectOpts);
+            } catch (error) {
+                if (pretargeted && pretargetedChar && !selectedEntityMatches(context(), entity)) {
+                    pretargetedChar.chat = prevChat;
+                }
+                throw error;
+            }
+            if (!selectedEntityMatches(context(), entity)) {
+                if (pretargeted && pretargetedChar) pretargetedChar.chat = prevChat;
+                throw new Error('酒馆正在保存或生成，请稍后再切换');
+            }
+            if (targetName) {
+                if (fileStem(context().getCurrentChatId()) !== targetName) {
+                    await runChatOpenWithSaveRetry(() => context().openCharacterChat(targetName), api, { timeoutMs: saveWaitMs, pollMs: savePollMs, retryDelays });
+                } else if (pretargeted) {
+                    await persistCharacterChatPointer(context, entity, targetName, api, { timeoutMs: saveWaitMs, pollMs: savePollMs });
+                }
+            }
+        }
         api.setActiveCharacter?.(entity.id); context().saveSettingsDebounced?.();
     }
-    if (filename) {
-        const actual = entity.kind === 'group' ? (context().groups || []).find(g => String(g.id) === String(entity.id))?.chat_id : context().getCurrentChatId();
-        if (!selectedEntityMatches(context(), entity) || actual !== filename) throw new Error('存档尚未切换成功，请重试');
+    if (targetName) {
+        const actual = fileStem(entity.kind === 'group' ? (context().groups || []).find(g => String(g.id) === String(entity.id))?.chat_id : context().getCurrentChatId());
+        if (!selectedEntityMatches(context(), entity) || actual !== targetName) throw new Error('存档尚未切换成功，请重试');
     }
 }
 

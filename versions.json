@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.10",
+  "latest": "1.5.11",
   "releases": [
+    {
+      "version": "1.5.11",
+      "branch": "v1.5.11",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.11-helper.json",
+      "sha256": "9aab38da13ae9d28f25ff2f7b2be84f707db0091a88c283467d5a42c955123e7",
+      "notes": "修复在 TauriTavern (TT) 或搭配 MVU 等变量脚本的大体积分支存档（如数 MB 聊天）下，从书架点击指定存档偶发因先拉起默认一号存档写盘触发 1 秒保存锁超时（Timed out waiting for condition to be true）而退回一号存档的问题：改为一步直达目标存档（兼容 TT chatFile 透传、同角色免重复选卡）+ 最长 15 秒保存锁宽容等待与超时自动重试，同步规范化单人/群聊后缀比对。"
+    },
     {
       "version": "1.5.10",
       "branch": "v1.5.10",
