@@ -1559,7 +1559,13 @@ function reconcileHome() {
     chat.classList.add('jd-bookshelf-home'); document.body.classList.add('jd-bookshelf-home-active');
     syncHomeComposerClass(true);
     rootHome.layout = attachHomeLayout(chat, rootHome.root);
-    chat.scrollTop = pendingHomeScrollAnchor ? pendingHomeScrollAnchor.chatTop : 0;
+    const initialAnchor = pendingHomeScrollAnchor || { chatTop: 0, docTop: 0 };
+    chat.scrollTop = initialAnchor.chatTop;
+    // 返回书架首页后，酒馆原生可能会异步触发一次滚底或恢复旧对话 scrollTop，把顶部「全部/收藏/排序」工具栏顶出视野；
+    // 加一个短时回顶锁（用户一触屏/滚轮立刻释放，绝不抢手），保证每次回书架工具栏都稳稳贴在最上方。
+    if (!pendingHomeScrollAnchor) {
+        lockHomeScrollPosition(initialAnchor, 900);
+    }
 }
 function scheduleHome() { if (frame || !enabledRuntime) return; frame = requestAnimationFrame(() => { frame = null; reconcileHome(); }); }
 

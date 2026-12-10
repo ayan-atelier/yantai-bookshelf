@@ -87,10 +87,10 @@ const oldEmbedded = extractEmbedded(old);
 const embedded = buildEmbedded(oldEmbedded);
 const next = {
     ...old,
-    name: '砚台 · 角色书架 V1.5.11（酒馆助手版）',
-    info: `# 砚台 · 角色书架 V1.5.11\n创意与测试：阿砚 · 代码：Codex\n修复在 TauriTavern (TT) 或搭配 MVU 等变量脚本的大体积分支存档下，从书架点指定存档偶发因先拉起默认旧档写盘触发 1 秒保存锁超时（Timed out waiting for condition to be true）而退回一号存档的问题：改为一步直达目标存档 + 保存锁宽容等待与超时自动重试，大存档切分支更稳更快。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
+    name: '砚台 · 角色书架 V1.5.12（酒馆助手版）',
+    info: `# 砚台 · 角色书架 V1.5.12\n创意与测试：阿砚 · 代码：Codex\n优化每次从聊天返回书架首页时的滚动定位（增加短时回顶锁、用户一触即放），防止酒馆异步滚底把顶部「全部/收藏/排序」工具栏顶出视野只剩封面贴顶；同时为已置顶卡片右上角的置顶图标增加暖金实心高亮，一眼区分置顶与未置顶状态。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
 };
 next.content = rebuildContent(old.content, embedded);
-next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.11 · 酒馆助手版');
-write('releases/yantai-bookshelf-v1.5.11-helper.json', JSON.stringify(next, null, 2) + '\n');
-console.log(`built releases/yantai-bookshelf-v1.5.11-helper.json (${next.content.length} chars)`);
+next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.12 · 酒馆助手版');
+write('releases/yantai-bookshelf-v1.5.12-helper.json', JSON.stringify(next, null, 2) + '\n');
+console.log(`built releases/yantai-bookshelf-v1.5.12-helper.json (${next.content.length} chars)`);

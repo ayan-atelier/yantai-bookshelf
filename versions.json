@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.11",
+  "latest": "1.5.12",
   "releases": [
+    {
+      "version": "1.5.12",
+      "branch": "v1.5.12",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.12-helper.json",
+      "sha256": "c3880d7c796bb699f692ae3c68f9ef55affd84d1fa47362a14b0014e4dd7e27e",
+      "notes": "优化每次从聊天返回书架首页时的滚动定位（增加短时回顶锁、用户一触即放），防止酒馆关闭聊天后异步滚底把顶部「全部 / 收藏 / 排序」工具栏顶出视野只剩第一排封面贴顶；同时为已置顶卡片右上角的「置顶」图标增加暖金实心高亮，三种按钮样式下都能一眼区分置顶与未置顶。"
+    },
     {
       "version": "1.5.11",
       "branch": "v1.5.11",

@@ -104,8 +104,10 @@ body.jd-bookshelf-home-active.jd-bookshelf-hide-composer:not(.stm-show-home-comp
 .jd-bookshelf .jd-card-tools .jd-icon-button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:28px;min-width:28px;height:28px;min-height:28px;margin:0;padding:0;border:0!important;border-radius:999px;background:rgba(14,14,18,.34);color:rgba(255,255,255,.72);box-shadow:none!important;transition:background-color .16s ease,color .16s ease;}
 .jd-bookshelf .jd-card-tools .jd-icon-button svg{width:15px;height:15px;display:block;flex-shrink:0;}
 .jd-bookshelf .jd-card-tools .jd-icon-button:hover{background:rgba(14,14,18,.56);color:#fff;}
-.jd-bookshelf .jd-card-tools .jd-favorite[aria-pressed=true],.jd-bookshelf .jd-card-tools .jd-pin[aria-pressed=true],.jd-bookshelf .jd-card-tools .jd-gallery[aria-pressed=true]{background:rgba(14,14,18,.62);color:#fff;border:0!important;}
-.jd-pin[aria-pressed=true] svg path,.jd-favorite[aria-pressed=true] svg path,.jd-gallery[aria-pressed=true] svg path{fill:currentColor;fill-opacity:.42;}
+.jd-bookshelf .jd-card-tools .jd-favorite[aria-pressed=true],.jd-bookshelf .jd-card-tools .jd-gallery[aria-pressed=true]{background:rgba(14,14,18,.68);color:#fff;border:0!important;}
+.jd-bookshelf .jd-card-tools .jd-pin[aria-pressed=true]{background:rgba(34,24,8,.82);color:#f6c967;border:1px solid rgba(246,201,103,.65)!important;}
+.jd-favorite[aria-pressed=true] svg path,.jd-gallery[aria-pressed=true] svg path{fill:currentColor;fill-opacity:.42;}
+.jd-pin[aria-pressed=true] svg path{fill:currentColor;fill-opacity:.92;}
 .jd-card-body{padding:14px 14px 12px;}
 .jd-card-body h3{margin:0 0 5px!important;font:400 22px/1.5 var(--shelf-font)!important;letter-spacing:.04em;color:var(--shelf-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .jd-card-tags{margin:0 0 13px!important;font-size:12px!important;line-height:1.6!important;min-height:1.6em;color:var(--shelf-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -273,6 +275,10 @@ body.jd-bookshelf-home-active.jd-bookshelf-hide-composer:not(.stm-show-home-comp
   background:transparent!important;
   color:#fff;
   filter:drop-shadow(0 1px 3px rgba(0,0,0,.9));
+}
+.jd-bookshelf[data-jd-tool-style="bare"] .jd-card-tools .jd-pin[aria-pressed=true],
+.jd-bookshelf[data-jd-tool-style="mini"] .jd-card-tools .jd-pin[aria-pressed=true]{
+  color:#f6c967;
 }
 .jd-bookshelf[data-jd-tool-style="mini"] .jd-card-tools{gap:2px;}
 .jd-bookshelf[data-jd-tool-style="mini"] .jd-card-tools .jd-icon-button{width:22px;min-width:22px;height:22px;min-height:22px;}
