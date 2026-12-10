@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.12",
+  "latest": "1.5.13",
   "releases": [
+    {
+      "version": "1.5.13",
+      "branch": "v1.5.13",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.13-helper.json",
+      "sha256": "6f82915fe1da4111cf7f65fc1e21cf34baf1e2741777c9d85a4683aafe85c006",
+      "notes": "恢复角色卡右上角「置顶」按钮原本的克制纯白配色（移除金色高亮），与收藏/多封面角标保持统一素雅观感；保留返回书架首页时的顶部工具栏回顶定位优化。"
+    },
     {
       "version": "1.5.12",
       "branch": "v1.5.12",
