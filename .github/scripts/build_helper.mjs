@@ -87,10 +87,10 @@ const oldEmbedded = extractEmbedded(old);
 const embedded = buildEmbedded(oldEmbedded);
 const next = {
     ...old,
-    name: '砚台 · 角色书架 V1.5.13（酒馆助手版）',
-    info: `# 砚台 · 角色书架 V1.5.13\n创意与测试：阿砚 · 代码：Codex\n恢复角色卡右上角「置顶」按钮为原本的克制纯白配色，与收藏/多封面角标保持统一素雅观感（保留返回书架首页的顶部工具栏回顶定位优化）。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
+    name: '砚台 · 角色书架 V1.5.14（酒馆助手版）',
+    info: `# 砚台 · 角色书架 V1.5.14\n创意与测试：阿砚 · 代码：Codex\n修复移动端与安卓 TauriTavern (TT) 在角色书架主页（含 3 列网格）上下滑动偶发吞手势、滑不动的问题：触屏端禁用与滚屏冲突的卡片 HTML5 draggable 拖拽判定，将卡片与书架滚动容器 touch-action 调整为更宽容自然拇指微斜滑屏的 manipulation，并移除移动端封面图多余的 content-visibility:auto 与补充惯性滚动；同时支持在扩展设置内勾选开关与 SillyTavern 伴侣双向同步。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
 };
 next.content = rebuildContent(old.content, embedded);
-next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.13 · 酒馆助手版');
-write('releases/yantai-bookshelf-v1.5.13-helper.json', JSON.stringify(next, null, 2) + '\n');
-console.log(`built releases/yantai-bookshelf-v1.5.13-helper.json (${next.content.length} chars)`);
+next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.14 · 酒馆助手版');
+write('releases/yantai-bookshelf-v1.5.14-helper.json', JSON.stringify(next, null, 2) + '\n');
+console.log(`built releases/yantai-bookshelf-v1.5.14-helper.json (${next.content.length} chars)`);

@@ -1742,7 +1742,7 @@ function installControls() {
         const content = element('div', 'inline-drawer-content'); content.id = 'jd-bookshelf-settings-content';
         content.append(element('small', 'jd-install-status', `已加载 · V${BOOKSHELF_VERSION} · 配色跟随当前酒馆主题`));
         const label = element('label', 'checkbox_label'); const check = element('input'); check.type = 'checkbox'; check.id = 'jd-bookshelf-enabled-check'; check.checked = settings().enabled;
-        check.addEventListener('change', () => { settings().enabled = check.checked; dismissedHome = false; save(); updateEnabledUi(check.checked); scheduleHome(); globalThis.dispatchEvent?.(new CustomEvent('yantai:control:updated')); });
+        check.addEventListener('change', () => { settings().enabled = check.checked; dismissedHome = false; save(); updateEnabledUi(check.checked); scheduleHome(); globalThis.dispatchEvent?.(new CustomEvent('yantai:control:updated', { detail: { id: 'yantai-bookshelf', moduleKey: 'bookshelf', enabled: check.checked, source: 'user' } })); });
         label.append(check, element('span', '', '启用角色书架（首页直接显示）'));
         const hideLabel = element('label', 'checkbox_label'); const hideCheck = element('input'); hideCheck.type = 'checkbox'; hideCheck.id = 'jd-bookshelf-hide-composer-check'; hideCheck.checked = settings().hideHomeComposer !== false;
         hideCheck.addEventListener('change', () => { settings().hideHomeComposer = hideCheck.checked; save(); syncHomeComposerClass(); });

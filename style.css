@@ -27,7 +27,7 @@
 .jd-shelf-dialog .jd-version-actions[aria-busy=true] button:disabled{cursor:wait;}
 .jd-bookshelf :is(button,input):focus-visible,.jd-shelf-dialog :is(button,input):focus-visible{outline:2px solid var(--shelf-ink);outline-offset:3px;}
 .jd-bookshelf{width:100%;min-width:0;max-width:1420px;margin:0 auto;padding:calc(16px + var(--jd-home-inset-top,0px)) 20px calc(28px + var(--jd-home-inset-bottom,0px));container-type:inline-size;}
-#chat.jd-bookshelf-home{padding:0!important;overflow-y:auto;scroll-padding-top:calc(12px + var(--jd-home-inset-top,0px));scroll-padding-bottom:calc(12px + var(--jd-home-inset-bottom,0px));}
+#chat.jd-bookshelf-home{padding:0!important;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;touch-action:manipulation;scroll-padding-top:calc(12px + var(--jd-home-inset-top,0px));scroll-padding-bottom:calc(12px + var(--jd-home-inset-bottom,0px));}
 #chat.jd-bookshelf-home>.jd-bookshelf{flex:0 0 auto;}
 /* Replace only native welcome content, not arbitrary children / popup hosts.
    Keep #mesid=0 as a 0-height invisible width ruler so QuietRoom.org's header
@@ -178,7 +178,6 @@ body.jd-bookshelf-home-active.jd-bookshelf-hide-composer:not(.stm-show-home-comp
   .jd-shelf-dialog .jd-input{font-size:16px;}
   .jd-shelf-wide .jd-bookshelf{padding:12px 12px 24px;}
   .jd-shelf-dialog{max-height:calc(100dvh - 24px);}
-  .jd-cover img{content-visibility:auto;}
 }
 @media(prefers-reduced-motion:reduce){.jd-bookshelf *,.jd-shelf-dialog *{scroll-behavior:auto!important;}}
 
@@ -216,7 +215,7 @@ body.jd-bookshelf-home-active.jd-bookshelf-hide-composer:not(.stm-show-home-comp
 .jd-organizing .jd-selected{outline:2px solid var(--shelf-ink);outline-offset:-2px;}
 .jd-organizing .jd-assistant-card{opacity:.55;pointer-events:none;}
 .jd-dragging{opacity:.6;}
-.jd-open-card{-webkit-touch-callout:none;user-select:none;touch-action:pan-y;}
+.jd-open-card{-webkit-touch-callout:none;user-select:none;touch-action:manipulation;}
 .jd-pager{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px 16px;margin-top:20px;padding-top:12px;border-top:1px solid var(--shelf-line);font-size:12px;color:var(--shelf-muted);}
 .jd-pager>.jd-text-button{min-height:40px;}
 .jd-page-label{font-variant-numeric:tabular-nums;}

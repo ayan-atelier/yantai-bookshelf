@@ -309,26 +309,34 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
         checkbox.setAttribute('role', 'checkbox'); checkbox.setAttribute('aria-checked', 'false'); item.append(checkbox);
         let timer, pointer, suppressUntil = 0;
         const cancelHold = () => { clearTimeout(timer); timer = null; holds.delete(cancelHold); };
+        const isCoarsePointer = () => Boolean(globalThis.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches);
         main.addEventListener('click', event => {
             if (performance.now() < suppressUntil) { event.preventDefault(); event.stopImmediatePropagation(); return; }
             if (shell.organizing) { event.preventDefault(); event.stopImmediatePropagation(); select(entity); }
         }, true);
         main.addEventListener('pointerdown', event => {
+            if (event.pointerType === 'mouse') {
+                main.draggable = true;
+                return;
+            }
+            // Touch / pen pointers on Android WebView (TauriTavern) fight with HTML5 draggable="true" during vertical scrolling.
+            main.draggable = false;
             if (event.pointerType !== 'touch' || !event.isPrimary) return;
             cancelHold(); pointer = { x: event.clientX, y: event.clientY }; holds.add(cancelHold);
             timer = setTimeout(() => {
                 cancelHold(); if (disposed || !item.isConnected) return;
                 shell.organizing = true; shell.selected.add(entity.key); suppressUntil = Infinity; sync();
             }, 500);
-        });
-        main.addEventListener('pointermove', event => { if (pointer && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 10) cancelHold(); });
+        }, { passive: true });
+        main.addEventListener('pointermove', event => { if (pointer && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 10) cancelHold(); }, { passive: true });
         for (const type of ['pointerup', 'pointercancel', 'pointerleave']) main.addEventListener(type, () => {
             cancelHold(); pointer = null; if (suppressUntil === Infinity) suppressUntil = performance.now() + 700;
-        });
+        }, { passive: true });
         main.addEventListener('contextmenu', event => { if (timer || shell.organizing) event.preventDefault(); });
-        main.draggable = true;
+        main.draggable = !isCoarsePointer();
         main.querySelectorAll('img').forEach(img => { img.draggable = false; });
         main.addEventListener('dragstart', event => {
+            if (!main.draggable) { event.preventDefault(); return; }
             cancelHold(); if (!event.dataTransfer) return;
             dragKeys = shell.selected.has(entity.key) ? [...shell.selected] : [entity.key];
             event.dataTransfer.setData('application/x-yantai-cards', 'internal'); event.dataTransfer.effectAllowed = 'move';

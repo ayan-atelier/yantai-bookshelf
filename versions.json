@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.13",
+  "latest": "1.5.14",
   "releases": [
+    {
+      "version": "1.5.14",
+      "branch": "v1.5.14",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.14-helper.json",
+      "sha256": "4fc1d34ea35a7ee66ba3052815ddb74de11178db6fccd5052b75e5284dada290",
+      "notes": "修复移动端与安卓 TauriTavern (TT) 在角色书架主页（含 3 列网格）上下滑动偶发吞手势、滑不动的问题：触屏端禁用与滚屏冲突的卡片 HTML5 draggable 拖拽判定，将卡片与书架滚动容器 touch-action 改为更宽容自然拇指微斜滑屏的 manipulation，移除移动端封面图多余的 content-visibility:auto 并补充惯性滚动；同时支持扩展设置内开关勾选与 SillyTavern 伴侣双向同步。"
+    },
     {
       "version": "1.5.13",
       "branch": "v1.5.13",
