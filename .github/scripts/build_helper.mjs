@@ -87,10 +87,10 @@ const oldEmbedded = extractEmbedded(old);
 const embedded = buildEmbedded(oldEmbedded);
 const next = {
     ...old,
-    name: '砚台 · 角色书架 V1.5.18（酒馆助手版）',
-    info: `# 砚台 · 角色书架 V1.5.18\n创意与测试：阿砚 · 代码：Codex\n彻底修复未开聊新卡在书架点「＋ 新聊天」产生两个存档（一个默认开场白、一个自选开场白）的问题：新导入角色卡在酒馆/TauriTavern 中默认自带占位 chat 字符串，不再将其误判为已有历史存档，同时兼容 TT 空目录降级与 undefined chat_size。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
+    name: '砚台 · 角色书架 V1.5.19（酒馆助手版）',
+    info: `# 砚台 · 角色书架 V1.5.19\n创意与测试：阿砚 · 代码：Codex\n新增安全删卡清专属世界书：在书架删卡确认弹窗中自动检测该角色卡绑定的主世界书，仅在确认为该卡独用（未被其他角色卡或全局复用）时提供「同时删除该卡专属主世界书《xxx》」勾选框，一键无白屏同步清理；被复用或全局开启的世界书自动锁定保留，杜绝误删。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
 };
 next.content = rebuildContent(old.content, embedded);
-next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.18 · 酒馆助手版');
-write('releases/yantai-bookshelf-v1.5.18-helper.json', JSON.stringify(next, null, 2) + '\n');
-console.log(`built releases/yantai-bookshelf-v1.5.18-helper.json (${next.content.length} chars)`);
+next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.19 · 酒馆助手版');
+write('releases/yantai-bookshelf-v1.5.19-helper.json', JSON.stringify(next, null, 2) + '\n');
+console.log(`built releases/yantai-bookshelf-v1.5.19-helper.json (${next.content.length} chars)`);

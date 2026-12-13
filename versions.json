@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.18",
+  "latest": "1.5.19",
   "releases": [
+    {
+      "version": "1.5.19",
+      "branch": "v1.5.19",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.19-helper.json",
+      "sha256": "4cf9957e0fe3978736553d369f4bbd1b8b807b64fb7a79222ca91efd1efb47b5",
+      "notes": "内置安全「删卡同时清理专属主世界书」勾选项：在书架删除角色卡确认弹窗中自动检测该卡绑定的主世界书，仅在确认为该卡独用（未被其他角色卡主/附加书或全局复用）时提供「同时删除该卡专属主世界书《xxx》」勾选框，一键无白屏同步清理；若该世界书仍被其他角色或全局使用则自动提示保留，杜绝误删。"
+    },
     {
       "version": "1.5.18",
       "branch": "v1.5.18",

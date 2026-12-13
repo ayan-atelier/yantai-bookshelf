@@ -32,6 +32,7 @@ let frame;
 let welcomeModule;
 let coreModule;
 let groupModule;
+let worldInfoModule;
 let rootHome;
 let cardsRevision = 0;
 let avatarRevision = 0;
@@ -206,6 +207,7 @@ function report(message) {
 const loadWelcome = () => welcomeModule ||= import(new URL('scripts/welcome-screen.js', appRoot).href);
 const loadCore = () => coreModule ||= import(new URL('script.js', appRoot).href);
 const loadGroups = () => groupModule ||= import(new URL('scripts/group-chats.js', appRoot).href);
+const loadWorldInfo = () => worldInfoModule ||= import(new URL('scripts/world-info.js', appRoot).href).catch(() => null);
 
 async function saveConfirmedSettings() {
     const api = await loadCore(), context = ctx(), types = context.eventTypes || context.event_types;
@@ -848,15 +850,123 @@ function confirmDelete(entity, row, archive, current) {
     const actions = element('div', 'jd-delete-actions'); actions.append(cancel, commit); body.append(actions); cancel.focus();
 }
 
+function escapeHtmlText(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+async function inspectExclusivePrimaryWorldBook(entity, c, api, wiMod) {
+    const empty = { worldName: '', exists: false, exclusive: false };
+    if (!c || !entity || entity.kind !== 'char') return empty;
+    const list = Array.isArray(c.characters) ? c.characters : [];
+    const chid = list.findIndex(item => item && item.avatar === entity.id);
+    if (chid >= 0 && list[chid]?.shallow && list[chid]?.data?.extensions === undefined && typeof api?.unshallowCharacter === 'function') {
+        await api.unshallowCharacter(chid).catch(() => {});
+    }
+    const charObj = (chid >= 0 ? list[chid] : null) || charFor(entity);
+    const rawWorld = String(charObj?.data?.extensions?.world || '').trim();
+    if (!rawWorld) return empty;
+
+    const knownNames = [];
+    if (Array.isArray(wiMod?.world_names)) {
+        for (const n of wiMod.world_names) {
+            const clean = typeof n === 'string' ? n.trim() : '';
+            if (clean && !knownNames.includes(clean)) knownNames.push(clean);
+        }
+    }
+    if (!knownNames.length && typeof c.getWorldInfoNames === 'function') {
+        try {
+            for (const n of c.getWorldInfoNames() || []) {
+                const clean = typeof n === 'string' ? n.trim() : '';
+                if (clean && !knownNames.includes(clean)) knownNames.push(clean);
+            }
+        } catch {}
+    }
+    if (!knownNames.length) {
+        const sel = document.getElementById('world_info') || document.getElementById('world_editor_select');
+        if (sel?.options) {
+            for (const opt of sel.options) {
+                const txt = String(opt?.textContent || '').trim();
+                if (opt?.value !== '' && txt && !knownNames.includes(txt)) knownNames.push(txt);
+            }
+        }
+    }
+
+    const exists = knownNames.length === 0 ? true : knownNames.includes(rawWorld);
+    if (!exists) return { worldName: rawWorld, exists: false, exclusive: false };
+
+    const sharedByOtherChar = list.some(
+        other => other && other.avatar !== entity.id && String(other?.data?.extensions?.world || '').trim() === rawWorld,
+    );
+    const selfStem = fileStem(entity.id);
+    const rawCharLore =
+        (Array.isArray(wiMod?.world_info?.charLore) && wiMod.world_info.charLore) ||
+        (Array.isArray(c.worldInfo?.charLore) && c.worldInfo.charLore) ||
+        [];
+    const sharedByExtraLore = rawCharLore.some(entry => {
+        if (!entry || typeof entry.name !== 'string') return false;
+        if (entry.name === selfStem || entry.name === entity.id) return false;
+        return Array.isArray(entry.extraBooks) && entry.extraBooks.some(b => String(b || '').trim() === rawWorld);
+    });
+    const globalSelected =
+        (Array.isArray(wiMod?.selected_world_info) && wiMod.selected_world_info) ||
+        (Array.isArray(c.worldInfo?.globalSelect) && c.worldInfo.globalSelect) ||
+        [];
+    const isGlobal = globalSelected.some(b => String(b || '').trim() === rawWorld);
+
+    return {
+        worldName: rawWorld,
+        exists: true,
+        exclusive: !sharedByOtherChar && !sharedByExtraLore && !isGlobal,
+    };
+}
+
+async function deleteExclusiveWorldBookSafe(worldName, c, wiMod) {
+    const target = String(worldName || '').trim();
+    if (!target) return false;
+    // 若已被第三方脚本或原生删卡流程提前删掉，则直接视为已完成
+    if (Array.isArray(wiMod?.world_names) && !wiMod.world_names.includes(target)) {
+        return true;
+    }
+    try {
+        if (typeof wiMod?.deleteWorldInfo === 'function') {
+            const ok = await wiMod.deleteWorldInfo(target);
+            if (ok !== false) return true;
+        }
+    } catch {}
+    try {
+        const res = await fetch(url('api/worldinfo/delete'), {
+            method: 'POST',
+            headers: c.getRequestHeaders(),
+            body: JSON.stringify({ name: target }),
+            cache: 'no-store',
+        });
+        if (!res.ok) return false;
+        if (typeof wiMod?.updateWorldInfoList === 'function') {
+            await wiMod.updateWorldInfoList().catch(() => {});
+        } else if (Array.isArray(wiMod?.world_names)) {
+            const idx = wiMod.world_names.indexOf(target);
+            if (idx >= 0) wiMod.world_names.splice(idx, 1);
+        }
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = null) {
     if (opening || entity.kind !== 'char' || !archive?.open) return;
     const preConfirmAnchor = rootHome?.root?.isConnected ? captureHomeScrollAnchor() : initialHomeAnchor;
-    let api, popupModule, templateModule;
+    let api, popupModule, templateModule, wiMod;
     try {
-        [api, popupModule, templateModule] = await Promise.all([
+        [api, popupModule, templateModule, wiMod] = await Promise.all([
             loadCore(),
             import(new URL('scripts/popup.js', appRoot).href),
             import(new URL('scripts/templates.js', appRoot).href),
+            loadWorldInfo(),
         ]);
     } catch {
         report('当前酒馆没有找到原生角色删除弹窗，请从酒馆角色管理中删除。');
@@ -866,13 +976,29 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
         report('当前酒馆没有找到原生角色删除弹窗，请从酒馆角色管理中删除。');
         return;
     }
+    const c = ctx();
+    const worldDiag = await inspectExclusivePrimaryWorldBook(entity, c, api, wiMod);
+    const baseConfirmHtml = await templateModule.renderTemplateAsync('deleteConfirm');
+    let confirmHtml = baseConfirmHtml;
+    if (worldDiag.exists) {
+        const safeWorldLabel = escapeHtmlText(worldDiag.worldName);
+        if (worldDiag.exclusive) {
+            confirmHtml += `<label for="jd_del_world_checkbox" class="checkbox_label justifyCenter" style="margin-top:8px;"><input type="checkbox" id="jd_del_world_checkbox" /><small>同时删除该卡专属主世界书《${safeWorldLabel}》</small></label>`;
+        } else {
+            confirmHtml += `<div style="margin-top:8px;font-size:12px;opacity:0.75;text-align:center;">主世界书《${safeWorldLabel}》仍被其他角色或全局使用，本次保留不删</div>`;
+        }
+    }
+
     let deleteChats = false;
-    const confirmed = await popupModule.Popup.show.confirm('删除角色？', await templateModule.renderTemplateAsync('deleteConfirm'), {
-        onClose: () => { deleteChats = !!document.querySelector('#del_char_checkbox')?.checked; },
+    let deleteWorld = false;
+    const confirmed = await popupModule.Popup.show.confirm('删除角色？', confirmHtml, {
+        onClose: () => {
+            deleteChats = !!document.querySelector('#del_char_checkbox')?.checked;
+            deleteWorld = !!document.querySelector('#jd_del_world_checkbox')?.checked;
+        },
     });
     if (!confirmed) return;
 
-    const c = ctx();
     const isActiveCard = activeEntityKeyFromContext() === entity.key;
     const wasOnHomeShelf = Boolean(rootHome?.root?.isConnected || preConfirmAnchor);
     const liveAnchor = rootHome?.root?.isConnected ? captureHomeScrollAnchor() : null;
@@ -927,6 +1053,10 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
                     // ignore listener errors from third-party plugins
                 }
             }
+            let worldDeleted = false;
+            if (deleteWorld && worldDiag.exclusive && worldDiag.worldName) {
+                worldDeleted = await deleteExclusiveWorldBookSafe(worldDiag.worldName, c, wiMod);
+            }
             if (!hasSelection() && deletedChid >= 0 && Array.isArray(c.characters)) {
                 c.characters.splice(deletedChid, 1);
             }
@@ -946,7 +1076,10 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
                 for (const shell of shells) shell.draw();
             }
             reconcileHome();
-            globalThis.toastr?.success('已删除角色卡。', '砚台 · 角色书架');
+            globalThis.toastr?.success(
+                worldDeleted ? `已删除角色卡与专属世界书「${worldDiag.worldName}」。` : '已删除角色卡。',
+                '砚台 · 角色书架',
+            );
         } catch (error) {
             pendingHomeScrollAnchor = null;
             reconcileHome();
@@ -967,6 +1100,10 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
     try {
         const deleted = await api.deleteCharacter(entity.id, { deleteChats });
         if (!deleted) throw new Error('角色卡未删除，可能有正在保存的聊天。');
+        let worldDeleted = false;
+        if (deleteWorld && worldDiag.exclusive && worldDiag.worldName) {
+            worldDeleted = await deleteExclusiveWorldBookSafe(worldDiag.worldName, c, wiMod);
+        }
         preservingHomeDelete = false;
         dismissedHome = false;
         cleanupLocalBookshelfRefs();
@@ -992,7 +1129,10 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
                 }
             }, delay);
         }
-        globalThis.toastr?.success('已删除角色卡。', '砚台 · 角色书架');
+        globalThis.toastr?.success(
+            worldDeleted ? `已删除角色卡与专属世界书「${worldDiag.worldName}」。` : '已删除角色卡。',
+            '砚台 · 角色书架',
+        );
     } catch (error) {
         preservingHomeDelete = false;
         pendingHomeScrollAnchor = null;
