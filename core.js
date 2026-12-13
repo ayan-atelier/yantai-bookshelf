@@ -401,24 +401,81 @@ export async function switchNativeChat({
     }
 }
 
+function readActiveChatStem(context, entity) {
+    const c = context();
+    if (entity.kind === 'group') {
+        const group = (c.groups || []).find(g => String(g.id) === String(entity.id));
+        return fileStem(group?.chat_id);
+    }
+    return fileStem(typeof c.getCurrentChatId === 'function' ? c.getCurrentChatId() : c.chatId);
+}
+
 // Save through the host before creating; never delete or reuse an existing file.
 export async function createNativeChat(options) {
-    const { context, entity, api, groups } = options;
-    const assertIdle = () => {
-        if (api.is_send_press || groups.is_group_generating || api.isChatSaving) throw new Error('酒馆正在生成或保存，请稍后再新建聊天');
+    const {
+        context, entity, api, groups,
+        saveWaitMs = CHAT_SAVE_IDLE_TIMEOUT_MS,
+        savePollMs = CHAT_SAVE_POLL_MS,
+        retryDelays = CHAT_SWITCH_RETRY_DELAYS_MS,
+    } = options;
+    const assertNotGenerating = () => {
+        if (api.is_send_press || groups.is_group_generating) throw new Error('酒馆正在生成中，请稍后再新建聊天');
     };
-    assertIdle();
-    if (typeof api.doNewChat !== 'function') throw new Error('当前酒馆未提供新建聊天接口，请使用原生菜单');
-    if (context().chat?.length && (context().characterId != null || context().groupId != null)) await context().saveChat?.();
-    await switchNativeChat({ ...options, filename: null });
-    const before = context().getCurrentChatId();
-    await context().saveChat?.();
-    assertIdle();
-    if (!selectedEntityMatches(context(), entity)) throw new Error('角色已切换，请重新选择要新建聊天的角色');
-    await api.doNewChat({ deleteCurrentChat: false });
-    if (!selectedEntityMatches(context(), entity) || !context().getCurrentChatId() || context().getCurrentChatId() === before) {
-        throw new Error('新聊天尚未建立，请稍后重试或使用原生菜单');
+    const resolveDoNewChat = () => {
+        const c = context();
+        if (typeof c?.doNewChat === 'function') return () => c.doNewChat({ deleteCurrentChat: false });
+        if (typeof api?.doNewChat === 'function') return () => api.doNewChat({ deleteCurrentChat: false });
+        return null;
+    };
+    assertNotGenerating();
+    if (api.isChatSaving && !(await waitForChatSaveIdle(api, saveWaitMs, savePollMs))) {
+        throw new Error('酒馆正在保存存档，请稍后再新建聊天');
     }
+    if (!resolveDoNewChat()) throw new Error('当前酒馆未提供新建聊天接口，请使用原生菜单');
+    if (context().chat?.length && (context().characterId != null || context().groupId != null)) {
+        await context().saveChat?.();
+    }
+    await switchNativeChat({ ...options, filename: null });
+    const before = readActiveChatStem(context, entity);
+    assertNotGenerating();
+    if (api.isChatSaving && !(await waitForChatSaveIdle(api, saveWaitMs, savePollMs))) {
+        throw new Error('酒馆正在保存存档，请稍后再新建聊天');
+    }
+    if (!selectedEntityMatches(context(), entity)) throw new Error('角色已切换，请重新选择要新建聊天的角色');
+
+    let lastError = null;
+    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+        assertNotGenerating();
+        if (!selectedEntityMatches(context(), entity)) throw new Error('角色已切换，请重新选择要新建聊天的角色');
+        const doNew = resolveDoNewChat();
+        if (!doNew) throw new Error('当前酒馆未提供新建聊天接口，请使用原生菜单');
+        try {
+            await doNew();
+            const after = readActiveChatStem(context, entity);
+            if (selectedEntityMatches(context(), entity) && after && (!before || after !== before)) {
+                return;
+            }
+            // Host (e.g. TauriTavern) may silently return while an internal save lock or chat switch settles.
+            lastError = new Error('新聊天尚未建立，请稍后重试或使用原生菜单');
+        } catch (error) {
+            lastError = error;
+            const retryable = isConditionTimeoutError(error) || Boolean(api?.isChatSaving);
+            if (!retryable || attempt >= retryDelays.length) break;
+        }
+        if (attempt >= retryDelays.length) break;
+        if (api?.isChatSaving) {
+            if (!(await waitForChatSaveIdle(api, saveWaitMs, savePollMs))) {
+                throw new Error('酒馆正在保存存档，等待超时，请稍后再试');
+            }
+        } else {
+            const delayMs = Number(retryDelays[attempt]) || 0;
+            if (delayMs > 0) await new Promise(resolve => setTimeout(resolve, delayMs));
+        }
+    }
+    if (isConditionTimeoutError(lastError)) {
+        throw new Error('酒馆仍在保存大体积存档，请稍等一两秒后再点一次新建聊天');
+    }
+    throw lastError || new Error('新聊天尚未建立，请稍后重试或使用原生菜单');
 }
 
 // Native deletion also updates the last-opened chat pointer and notifies other

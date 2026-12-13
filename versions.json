@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.15",
+  "latest": "1.5.16",
   "releases": [
+    {
+      "version": "1.5.16",
+      "branch": "v1.5.16",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.16-helper.json",
+      "sha256": "3ef5a9222773844fd4af5f0f928c6616a3a43484cee4e332ab949c5ba4313bba",
+      "notes": "修复在 TauriTavern (TT) 中从书架封面点「＋ 新聊天」偶发直接跳进旧聊天记录的问题：移除切卡后触发保存锁的冗余存盘、为 doNewChat 补齐保存锁耐心等待、静默返回检测与退避重试，优先调用 context.doNewChat，同时防止 TT 存档接口降级时将已有旧档的角色误判为未开聊新卡。"
+    },
     {
       "version": "1.5.15",
       "branch": "v1.5.15",

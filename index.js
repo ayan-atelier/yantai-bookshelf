@@ -288,7 +288,9 @@ async function readFiles(entity) {
                 if (activeChat && (character.chat_size > 0 || timestamp(character.date_last_chat) > 0 || selectedEntityMatches(ctx(), entity))) {
                     return [{ name: activeChat, date: timestamp(character.date_last_chat), messages: null, fallback: true }];
                 }
-                return [];
+                const emptyFallback = [];
+                emptyFallback.fallback = true;
+                return emptyFallback;
             }
             throw error;
         }
@@ -560,16 +562,30 @@ function choose(entity) {
 async function newChat(entity) {
     const revision = cardsRevision;
     let files;
+    let filesConfirmed = false;
     try {
         files = await getFiles(entity, { fresh: true });
+        filesConfirmed = !files?.fallback;
     } catch {
         const activeChat = entity.kind === 'char' ? fileStem(charFor(entity)?.chat) : '';
         files = activeChat ? [{ name: activeChat }] : [];
     }
     if (!enabledRuntime || revision !== cardsRevision) throw new Error('聊天或角色列表已经变化，请重新选择。');
-    // Selecting a never-played character already creates its first greeting.
-    // Reuse that new story instead of saving it and making a second empty file.
-    if (!files.length && !selectedEntityMatches(ctx(), entity)) return openNative(entity);
+    const charMeta = entity.kind === 'char' ? charFor(entity) : null;
+    const likelyHasHistory = Boolean(
+        charMeta && (fileStem(charMeta.chat) || charMeta.chat_size > 0 || timestamp(charMeta.date_last_chat) > 0),
+    );
+    // Selecting a genuinely never-played character already creates its first greeting.
+    // Reuse that new story only when listing confirmed 0 archives and opened chat has no prior conversation.
+    if (filesConfirmed && !files.length && !likelyHasHistory && !selectedEntityMatches(ctx(), entity)) {
+        await openNative(entity);
+        const loadedChat = ctx().chat;
+        const openedExistingStory = Array.isArray(loadedChat) && (
+            loadedChat.length > 1 ||
+            (loadedChat.length === 1 && ((loadedChat[0]?.swipes?.length || 0) > 1 || loadedChat[0]?.is_user))
+        );
+        if (!openedExistingStory) return;
+    }
     releaseHomeScrollLock?.();
     await createNativeChat({ context: ctx, entity, api: await loadCore(), groups: await loadGroups(), openAssistant: async () => (await loadWelcome()).openPermanentAssistantChat() });
     document.querySelectorAll('.jd-shelf-dialog[open]').forEach(d => d.close());
