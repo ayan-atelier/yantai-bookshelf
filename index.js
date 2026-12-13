@@ -577,12 +577,13 @@ async function newChat(entity) {
     );
     // Selecting a genuinely never-played character already creates its first greeting.
     // Reuse that new story only when listing confirmed 0 archives and opened chat has no prior conversation.
+    // Note: multi-greeting cards store alternate_greetings in chat[0].swipes, so swipes.length > 1 on floor 0 is still a fresh greeting!
     if (filesConfirmed && !files.length && !likelyHasHistory && !selectedEntityMatches(ctx(), entity)) {
         await openNative(entity);
         const loadedChat = ctx().chat;
         const openedExistingStory = Array.isArray(loadedChat) && (
             loadedChat.length > 1 ||
-            (loadedChat.length === 1 && ((loadedChat[0]?.swipes?.length || 0) > 1 || loadedChat[0]?.is_user))
+            (loadedChat.length === 1 && Boolean(loadedChat[0]?.is_user))
         );
         if (!openedExistingStory) return;
     }
@@ -891,6 +892,13 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
         pendingHomeScrollAnchor = wasOnHomeShelf ? savedHomeAnchor : null;
         setBusy(true);
         try {
+            // 删除前先对浅加载角色卡执行 unshallowCharacter，确保 CHARACTER_DELETED 事件携带完整的 data.extensions.world，
+            // 让「删除角色卡时删除绑定的主要世界书」等第三方监听脚本能拿到主世界书名并照常联动删除。
+            const deletedChid = Array.isArray(c.characters) ? c.characters.findIndex(item => item && item.avatar === entity.id) : -1;
+            if (deletedChid >= 0 && c.characters[deletedChid]?.shallow && typeof api.unshallowCharacter === 'function') {
+                await api.unshallowCharacter(deletedChid).catch(() => {});
+            }
+            const deletedCharSnapshot = (deletedChid >= 0 && c.characters?.[deletedChid]) || charFor(entity) || { avatar: entity.id, name: entity.name };
             const response = await fetch(url('api/characters/delete'), {
                 method: 'POST',
                 headers: c.getRequestHeaders(),
@@ -901,8 +909,6 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
             if (c.tagMap && typeof c.tagMap === 'object' && entity.id in c.tagMap) {
                 delete c.tagMap[entity.id];
             }
-            const deletedCharSnapshot = charFor(entity) || { avatar: entity.id, name: entity.name };
-            const deletedChid = Array.isArray(c.characters) ? c.characters.findIndex(item => item && item.avatar === entity.id) : -1;
             const evtTypes = c.eventTypes || c.event_types;
             if (evtTypes?.CHARACTER_DELETED && typeof c.eventSource?.emit === 'function') {
                 try {

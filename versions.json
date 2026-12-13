@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.16",
+  "latest": "1.5.17",
   "releases": [
+    {
+      "version": "1.5.17",
+      "branch": "v1.5.17",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.17-helper.json",
+      "sha256": "8bb24b01d5b6f123e0d0ad0ed282dfae6829cc7f3ab69a9c33b9e9bb034e87f9",
+      "notes": "两项修复：① 修复从未聊过的多开场白新卡在书架点击「＋ 新聊天」时，因首楼 chat[0].swipes 含备选开场白被误判为已有旧对话而额外多建一个空白开场白存档的问题；② 在书架原地秒删非活跃角色卡前先执行 unshallowCharacter 补全角色卡完整数据，确保 CHARACTER_DELETED 事件携带完整的 data.extensions.world，让「删除角色卡时删除绑定的主要世界书」等第三方监听脚本照常联动。"
+    },
     {
       "version": "1.5.16",
       "branch": "v1.5.16",

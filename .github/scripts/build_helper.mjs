@@ -87,10 +87,10 @@ const oldEmbedded = extractEmbedded(old);
 const embedded = buildEmbedded(oldEmbedded);
 const next = {
     ...old,
-    name: '砚台 · 角色书架 V1.5.16（酒馆助手版）',
-    info: `# 砚台 · 角色书架 V1.5.16\n创意与测试：阿砚 · 代码：Codex\n修复在 TauriTavern (TT) 中从书架封面点「＋ 新聊天」偶发直接跳进旧聊天记录的问题：移除切卡后触发保存锁的冗余存盘、为 doNewChat 补齐保存锁耐心等待、静默返回检测与退避重试，优先调用 context.doNewChat，同时防止 TT 存档接口降级时将已有旧档的角色误判为未开聊新卡。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
+    name: '砚台 · 角色书架 V1.5.17（酒馆助手版）',
+    info: `# 砚台 · 角色书架 V1.5.17\n创意与测试：阿砚 · 代码：Codex\n两项修复：① 修复多开场白新卡首次从书架开始新聊天时因 chat[0].swipes 含备选开场白被误判为旧对话而多建一个空存档的问题；② 在书架原地秒删非活跃角色卡前先执行 unshallowCharacter 补全角色卡完整数据，确保 CHARACTER_DELETED 事件携带 data.extensions.world，让「删除角色卡时删除绑定的主要世界书」等脚本照常联动。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
 };
 next.content = rebuildContent(old.content, embedded);
-next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.16 · 酒馆助手版');
-write('releases/yantai-bookshelf-v1.5.16-helper.json', JSON.stringify(next, null, 2) + '\n');
-console.log(`built releases/yantai-bookshelf-v1.5.16-helper.json (${next.content.length} chars)`);
+next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.17 · 酒馆助手版');
+write('releases/yantai-bookshelf-v1.5.17-helper.json', JSON.stringify(next, null, 2) + '\n');
+console.log(`built releases/yantai-bookshelf-v1.5.17-helper.json (${next.content.length} chars)`);
