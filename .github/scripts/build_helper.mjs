@@ -87,10 +87,10 @@ const oldEmbedded = extractEmbedded(old);
 const embedded = buildEmbedded(oldEmbedded);
 const next = {
     ...old,
-    name: '砚台 · 角色书架 V1.5.14（酒馆助手版）',
-    info: `# 砚台 · 角色书架 V1.5.14\n创意与测试：阿砚 · 代码：Codex\n修复移动端与安卓 TauriTavern (TT) 在角色书架主页（含 3 列网格）上下滑动偶发吞手势、滑不动的问题：触屏端禁用与滚屏冲突的卡片 HTML5 draggable 拖拽判定，将卡片与书架滚动容器 touch-action 调整为更宽容自然拇指微斜滑屏的 manipulation，并移除移动端封面图多余的 content-visibility:auto 与补充惯性滚动；同时支持在扩展设置内勾选开关与 SillyTavern 伴侣双向同步。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
+    name: '砚台 · 角色书架 V1.5.15（酒馆助手版）',
+    info: `# 砚台 · 角色书架 V1.5.15\n创意与测试：阿砚 · 代码：Codex\n修复在角色书架删除非当前对话角色卡时，因走原生 closeCurrentChat 清空聊天区导致的跳转慢、删完卡先变空白需手动刷新才出其他卡的问题：非活跃角色卡改为直调后端删除并原地极速刷新书架与保留滚动位置，同时为删完活跃卡后的空屏态补齐自动拉回欢迎页防白屏兜底。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
 };
 next.content = rebuildContent(old.content, embedded);
-next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.14 · 酒馆助手版');
-write('releases/yantai-bookshelf-v1.5.14-helper.json', JSON.stringify(next, null, 2) + '\n');
-console.log(`built releases/yantai-bookshelf-v1.5.14-helper.json (${next.content.length} chars)`);
+next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.15 · 酒馆助手版');
+write('releases/yantai-bookshelf-v1.5.15-helper.json', JSON.stringify(next, null, 2) + '\n');
+console.log(`built releases/yantai-bookshelf-v1.5.15-helper.json (${next.content.length} chars)`);

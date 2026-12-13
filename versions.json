@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.14",
+  "latest": "1.5.15",
   "releases": [
+    {
+      "version": "1.5.15",
+      "branch": "v1.5.15",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.15-helper.json",
+      "sha256": "0de78fccc6189fdd0641bbb96bd3a247160a67b3379c1e88c2c16e2aadab3e3d",
+      "notes": "修复在角色书架删除非当前对话角色卡时，因走原生 closeCurrentChat 清空聊天区导致的跳转慢、删完卡先变空白需手动刷新才出其他卡的问题：非活跃角色卡改为直调后端删除并原地极速刷新书架与保留滚动位置，同时为删完活跃卡后的空屏态补齐自动拉回欢迎页防白屏兜底。"
+    },
     {
       "version": "1.5.14",
       "branch": "v1.5.14",

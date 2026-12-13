@@ -20,6 +20,8 @@ const detailCache = createArchiveCache();
 const queue = [];
 let activeJobs = 0;
 let enabledRuntime = false;
+let hasAppBooted = false;
+let lastBlankRecoverAt = 0;
 let opening = false;
 let dismissedHome = false;
 let preservingHomeDelete = false;
@@ -836,8 +838,8 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
         report('当前酒馆没有找到原生角色删除弹窗，请从酒馆角色管理中删除。');
         return;
     }
-    if (typeof api.deleteCharacter !== 'function' || !popupModule.Popup?.show?.confirm) {
-        report('当前酒馆没有找到原生角色删除接口，请从酒馆角色管理中删除。');
+    if (!popupModule.Popup?.show?.confirm) {
+        report('当前酒馆没有找到原生角色删除弹窗，请从酒馆角色管理中删除。');
         return;
     }
     let deleteChats = false;
@@ -845,6 +847,9 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
         onClose: () => { deleteChats = !!document.querySelector('#del_char_checkbox')?.checked; },
     });
     if (!confirmed) return;
+
+    const c = ctx();
+    const isActiveCard = activeEntityKeyFromContext() === entity.key;
     const wasOnHomeShelf = Boolean(rootHome?.root?.isConnected || preConfirmAnchor);
     const liveAnchor = rootHome?.root?.isConnected ? captureHomeScrollAnchor() : null;
     const savedHomeAnchor = wasOnHomeShelf
@@ -853,6 +858,80 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
             docTop: Math.max(liveAnchor?.docTop ?? 0, preConfirmAnchor?.docTop ?? 0, initialHomeAnchor?.docTop ?? 0),
         }
         : { chatTop: 0, docTop: 0 };
+
+    const cleanupLocalBookshelfRefs = () => {
+        const s = settings();
+        delete s.favorites[entity.key];
+        s.pinned = s.pinned.filter(k => k !== entity.key);
+        if (s.organizer?.assignments && typeof s.organizer.assignments === 'object') {
+            delete s.organizer.assignments[entity.key];
+        }
+        save();
+    };
+
+    // 非当前正在聊的角色卡（含书架首页直接删卡）：直调后端删除接口，绝不走原生 deleteCharacter 里的 closeCurrentChat()，
+    // 彻底避免清空 #chat、卸载书架 DOM、反复等待重载导致的卡顿和删卡后白屏问题。
+    if (!isActiveCard) {
+        pendingHomeScrollAnchor = wasOnHomeShelf ? savedHomeAnchor : null;
+        setBusy(true);
+        try {
+            const response = await fetch(url('api/characters/delete'), {
+                method: 'POST',
+                headers: c.getRequestHeaders(),
+                body: JSON.stringify({ avatar_url: entity.id, delete_chats: deleteChats }),
+                cache: 'no-store',
+            });
+            if (!response.ok) throw new Error(`角色卡删除失败（HTTP ${response.status}）`);
+            if (c.tagMap && typeof c.tagMap === 'object' && entity.id in c.tagMap) {
+                delete c.tagMap[entity.id];
+            }
+            const deletedCharSnapshot = charFor(entity) || { avatar: entity.id, name: entity.name };
+            const deletedChid = Array.isArray(c.characters) ? c.characters.findIndex(item => item && item.avatar === entity.id) : -1;
+            const evtTypes = c.eventTypes || c.event_types;
+            if (evtTypes?.CHARACTER_DELETED && typeof c.eventSource?.emit === 'function') {
+                try {
+                    await c.eventSource.emit(evtTypes.CHARACTER_DELETED, {
+                        id: deletedChid >= 0 ? deletedChid : undefined,
+                        character: deletedCharSnapshot,
+                    });
+                } catch {
+                    // ignore listener errors from third-party plugins
+                }
+            }
+            if (!hasSelection() && deletedChid >= 0 && Array.isArray(c.characters)) {
+                c.characters.splice(deletedChid, 1);
+            }
+            cleanupLocalBookshelfRefs();
+            invalidateArchiveData();
+            if (archive?.open) archive.close();
+            for (const shell of shells) shell.draw();
+            if (enabledRuntime && settings().enabled && !hasSelection() && rootHome?.root?.isConnected) {
+                rootHome.root.querySelector('.jd-search')?.blur?.();
+                lockHomeScrollPosition(savedHomeAnchor);
+            } else {
+                pendingHomeScrollAnchor = null;
+            }
+            if (typeof c.getCharacters === 'function') {
+                await c.getCharacters().catch(() => {});
+                invalidateArchiveData();
+                for (const shell of shells) shell.draw();
+            }
+            reconcileHome();
+            globalThis.toastr?.success('已删除角色卡。', '砚台 · 角色书架');
+        } catch (error) {
+            pendingHomeScrollAnchor = null;
+            reconcileHome();
+            report(error.message || '角色卡删除失败，请刷新后重试。');
+        } finally {
+            setBusy(false);
+        }
+        return;
+    }
+
+    if (typeof api.deleteCharacter !== 'function') {
+        report('当前酒馆没有找到原生角色删除接口，请从酒馆角色管理中删除。');
+        return;
+    }
     if (wasOnHomeShelf) preservingHomeDelete = true;
     pendingHomeScrollAnchor = savedHomeAnchor;
     setBusy(true);
@@ -861,9 +940,10 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
         if (!deleted) throw new Error('角色卡未删除，可能有正在保存的聊天。');
         preservingHomeDelete = false;
         dismissedHome = false;
+        cleanupLocalBookshelfRefs();
         invalidateArchiveData();
         if (enabledRuntime && settings().enabled && !hasSelection() && !document.querySelector('#chat .welcomePanel')) {
-            await recoverFromSafetyChat({ restoreAnchor: savedHomeAnchor });
+            await recoverFromSafetyChat({ restoreAnchor: savedHomeAnchor, allowEmptyChat: true });
         } else {
             reconcileHome();
         }
@@ -874,6 +954,14 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
             lockHomeScrollPosition(savedHomeAnchor);
         } else {
             pendingHomeScrollAnchor = null;
+        }
+        for (const delay of [160, 480]) {
+            setTimeout(() => {
+                if (!enabledRuntime || !settings().enabled || dismissedHome || hasSelection()) return;
+                if (!rootHome?.root?.isConnected) {
+                    reconcileHome();
+                }
+            }, delay);
         }
         globalThis.toastr?.success('已删除角色卡。', '砚台 · 角色书架');
     } catch (error) {
@@ -1477,7 +1565,15 @@ function isSafetyChatState() {
     if (!m0 || !m0.is_system || m0.is_user || m0.extra?.uses_system_ui) return false;
     return m0.name === 'SillyTavern System' || String(m0.force_avatar || '').includes('five.png');
 }
-async function recoverFromSafetyChat({ restoreAnchor = null } = {}) {
+function isBlankHomeWithoutWelcome() {
+    if (hasSelection() || preservingHomeDelete) return false;
+    const chat = document.getElementById('chat');
+    if (!chat) return false;
+    if (chat.querySelector('.welcomePanel') || chat.querySelector('.mes') || rootHome?.root?.isConnected) return false;
+    const c = ctx();
+    return !Array.isArray(c?.chat) || c.chat.length === 0;
+}
+async function recoverFromSafetyChat({ restoreAnchor = null, allowEmptyChat = false } = {}) {
     const targetAnchor = restoreAnchor || pendingHomeScrollAnchor || { chatTop: 0, docTop: 0 };
     if (globalThis.__yantaiSafetyRecoverPromise) {
         await globalThis.__yantaiSafetyRecoverPromise.catch(() => {});
@@ -1486,6 +1582,9 @@ async function recoverFromSafetyChat({ restoreAnchor = null } = {}) {
         return;
     }
     const c = ctx();
+    if (!isSafetyChatState() && !allowEmptyChat) {
+        return;
+    }
     if (Array.isArray(c?.chat) && isSafetyChatState()) {
         c.chat.splice(0, c.chat.length);
     }
@@ -1532,9 +1631,16 @@ function unmountHome() {
 function reconcileHome() {
     const chat = document.getElementById('chat');
     const welcome = chat?.querySelector('.welcomePanel');
-    if (!welcome && enabledRuntime && settings().enabled && !dismissedHome && !hasSelection() && isSafetyChatState()) {
-        void recoverFromSafetyChat();
-        return;
+    if (!welcome && enabledRuntime && settings().enabled && !dismissedHome && !hasSelection()) {
+        if (isSafetyChatState()) {
+            void recoverFromSafetyChat();
+            return;
+        }
+        if (hasAppBooted && isBlankHomeWithoutWelcome() && Date.now() - lastBlankRecoverAt > 1200) {
+            lastBlankRecoverAt = Date.now();
+            void recoverFromSafetyChat({ allowEmptyChat: true });
+            return;
+        }
     }
     const eligible = enabledRuntime && settings().enabled && !hasSelection() && welcome;
     const returnButton = document.getElementById('jd-bookshelf-return');
@@ -1771,6 +1877,7 @@ export function onEnable() {
     const subscribe = (type, fn) => { if (type) { context.eventSource.on(type, fn); listeners.push([type, fn]); } };
     const ready = () => { installControls(); if (!observer && document.getElementById('chat')) { observer = new MutationObserver(scheduleHome); observer.observe(document.getElementById('chat'), { childList: true }); } scheduleHome(); };
     subscribe(types.APP_READY, () => {
+        hasAppBooted = true;
         lastActiveEntityKey = activeEntityKeyFromContext();
         ready();
         for (const shell of shells) if (!shell.viewTouched) { Object.assign(shell, shelfView(settings())); shell.draw(); }
@@ -1821,6 +1928,9 @@ export function onEnable() {
     globalThis.addEventListener?.('yantai:bookshelf:appearance-updated', onExternalAppearanceUpdated);
     globalThis.addEventListener?.('yantai:control:updated', onControlRegistryUpdated);
     // Also supports enabling after APP_READY has already fired.
+    if (document.querySelector('#chat .welcomePanel') || hasSelection()) {
+        hasAppBooted = true;
+    }
     lastActiveEntityKey = activeEntityKeyFromContext();
     ready();
 }
