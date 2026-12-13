@@ -297,7 +297,7 @@ async function readFiles(entity) {
     }
     // Native 1.18.0 returns {error:true} when a new character has no chat folder.
     // Accept it only when native character metadata independently says no chats.
-    if (data?.error === true && character.chat_size === 0 && !timestamp(character.date_last_chat)) return [];
+    if (data?.error === true && !(Number(character.chat_size) > 0) && !timestamp(character.date_last_chat)) return [];
     return normalizeRows(data);
 }
 async function readDetails(entity, files) {
@@ -561,24 +561,31 @@ function choose(entity) {
 }
 async function newChat(entity) {
     const revision = cardsRevision;
+    const charMeta = entity.kind === 'char' ? charFor(entity) : null;
+    // SillyTavern/TauriTavern populates charMeta.chat with a placeholder "<name> - <timestamp>" upon card import even with 0 saved chats.
+    // Only chat_size > 0 or date_last_chat > 0 indicates real chat history on disk.
+    const hasMetadataHistory = Boolean(
+        charMeta && (Number(charMeta.chat_size) > 0 || timestamp(charMeta.date_last_chat) > 0),
+    );
     let files;
     let filesConfirmed = false;
     try {
         files = await getFiles(entity, { fresh: true });
         filesConfirmed = !files?.fallback;
     } catch {
-        const activeChat = entity.kind === 'char' ? fileStem(charFor(entity)?.chat) : '';
+        const activeChat = charMeta && (hasMetadataHistory || selectedEntityMatches(ctx(), entity))
+            ? fileStem(charMeta.chat)
+            : '';
         files = activeChat ? [{ name: activeChat }] : [];
     }
     if (!enabledRuntime || revision !== cardsRevision) throw new Error('聊天或角色列表已经变化，请重新选择。');
-    const charMeta = entity.kind === 'char' ? charFor(entity) : null;
-    const likelyHasHistory = Boolean(
-        charMeta && (fileStem(charMeta.chat) || charMeta.chat_size > 0 || timestamp(charMeta.date_last_chat) > 0),
-    );
     // Selecting a genuinely never-played character already creates its first greeting.
-    // Reuse that new story only when listing confirmed 0 archives and opened chat has no prior conversation.
+    // Reuse that fresh story when listing confirmed 0 archives (or fallback listing with 0 metadata history)
+    // and the opened chat has no prior conversation.
     // Note: multi-greeting cards store alternate_greetings in chat[0].swipes, so swipes.length > 1 on floor 0 is still a fresh greeting!
-    if (filesConfirmed && !files.length && !likelyHasHistory && !selectedEntityMatches(ctx(), entity)) {
+    const confirmedZeroArchives = filesConfirmed && !files.length;
+    const fallbackLooksNeverPlayed = !filesConfirmed && !files.length && !hasMetadataHistory;
+    if ((confirmedZeroArchives || fallbackLooksNeverPlayed) && !selectedEntityMatches(ctx(), entity)) {
         await openNative(entity);
         const loadedChat = ctx().chat;
         const openedExistingStory = Array.isArray(loadedChat) && (

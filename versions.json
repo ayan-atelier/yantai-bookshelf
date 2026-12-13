@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.17",
+  "latest": "1.5.18",
   "releases": [
+    {
+      "version": "1.5.18",
+      "branch": "v1.5.18",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.18-helper.json",
+      "sha256": "6f3e12fab223a5cb98d1d925feafdbeed3a57ffe2f096a7249d9770784bd257d",
+      "notes": "彻底修复未开聊新卡在书架点击「＋ 新聊天」仍会产生两个存档（一个默认开场白、一个自选开场白）的问题：SillyTavern 与 TauriTavern 导入新角色卡时会默认写入非空的占位 char.chat 字段，不再将其误判为已有历史记录，同时兼容 TT 空存档目录降级响应与 undefined chat_size，确保首次开聊只生成一个存档。"
+    },
     {
       "version": "1.5.17",
       "branch": "v1.5.17",
