@@ -7,6 +7,17 @@ import { createCoverThumbnailCache } from './cover-cache.js';
 
 const appRoot = new URL('../../../../', import.meta.url);
 const nativeModuleURL = import.meta.url;
+if (nativeModuleURL && typeof document !== 'undefined') {
+    try {
+        const cssPath = new URL('./style.css', nativeModuleURL).pathname;
+        for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
+            const raw = String(link.getAttribute('href') || '');
+            if (raw && (raw.includes(cssPath) || /(?:yantai|jingdu)-bookshelf\/style\.css/i.test(raw)) && !raw.includes(`v=${BOOKSHELF_VERSION}`)) {
+                link.setAttribute('href', `${raw.split('?')[0]}?v=${encodeURIComponent(BOOKSHELF_VERSION)}`);
+            }
+        }
+    } catch { /* ignore */ }
+}
 const CONTROL_KEY = Symbol.for('yantai.control.registry.v1');
 const ctx = () => globalThis.SillyTavern.getContext();
 const url = path => new URL(path, appRoot).href;

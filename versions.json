@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.19",
+  "latest": "1.5.20",
   "releases": [
+    {
+      "version": "1.5.20",
+      "branch": "v1.5.20",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.20-helper.json",
+      "sha256": "400609aa43f03c3dcc19a2cb88c624564bce2cd4bb5f250b1b29359ae756ec24",
+      "notes": "修复高对比撞色气泡主题下书架存档卡片背景与字色相近看不清的问题：书架次级卡片底色 --shelf-inset 不再借用酒馆「用户消息气泡色 (--SmartThemeUserMesBlurTintColor)」，改为基于当前弹窗底色与正文色通过 color-mix 自动调和同色系浅凹底，彻底避免“白底黑字界面 + 深色用户气泡”或“黑底白字 + 浅色用户气泡”主题下出现黑底黑字/白底白字；同时补充移动端样式自动破缓存。"
+    },
     {
       "version": "1.5.19",
       "branch": "v1.5.19",

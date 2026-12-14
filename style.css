@@ -7,7 +7,7 @@
   --shelf-muted:var(--SmartThemeEmColor,#aeb8ac);
   --shelf-line:var(--SmartThemeBorderColor,#45564a);
   --shelf-panel:var(--SmartThemeBlurTintColor,#14201b);
-  --shelf-inset:var(--SmartThemeUserMesBlurTintColor,#1b2a21);
+  --shelf-inset:var(--SmartThemeBlurTintColor,#14201b);
   --shelf-font:var(--jd-font,var(--mainFontFamily,serif));
   box-sizing:border-box;color:var(--shelf-ink);font-family:var(--shelf-font);
   line-height:1.65;text-align:left;text-indent:0;text-shadow:none;
@@ -16,6 +16,7 @@
   .jd-bookshelf,.jd-shelf-dialog{
     --shelf-muted:color-mix(in srgb,var(--shelf-ink) 60%,var(--shelf-panel));
     --shelf-soft-line:color-mix(in srgb,var(--shelf-line) 70%,var(--shelf-panel));
+    --shelf-inset:color-mix(in srgb,var(--shelf-ink) 6%,var(--shelf-panel));
   }
 }
 .jd-bookshelf *,.jd-shelf-dialog *{box-sizing:border-box;text-indent:0!important;text-shadow:none!important;}
