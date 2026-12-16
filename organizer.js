@@ -88,6 +88,26 @@ export function removeFolder(settings, id) {
     data.folders = data.folders.filter(f => f.id !== id);
     for (const [key, value] of Object.entries(data.assignments)) if (value === id) delete data.assignments[key];
 }
+export function reorderFolder(settings, id, targetIndex) {
+    const folders = foldersFor(settings);
+    const fromIndex = folders.findIndex(f => f.id === id);
+    const rawTarget = Number(targetIndex);
+    if (fromIndex < 0 || folders.length < 2 || !Number.isFinite(rawTarget)) return false;
+    const toIndex = Math.max(0, Math.min(folders.length - 1, Math.trunc(rawTarget)));
+    if (toIndex === fromIndex) return false;
+    const next = [...folders];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    organization(settings).folders = next;
+    return true;
+}
+export function moveFolder(settings, id, delta) {
+    const folders = foldersFor(settings);
+    const index = folders.findIndex(f => f.id === id);
+    const step = Number(delta);
+    if (index < 0 || !Number.isFinite(step) || step === 0) return false;
+    return reorderFolder(settings, id, index + Math.trunc(step));
+}
 
 export function attachOrganizer({ shell, settings, save, redraw, element, button, dialog }) {
     const control = element('div', 'jd-folder-control');
@@ -99,6 +119,7 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
     shell.scope ??= 'all'; shell.selected = new Set(); shell.organizing = false;
     let dragKeys = [], disposed = false, tagsExpanded = false;
     const holds = new Set();
+    const isCoarsePointer = () => Boolean(globalThis.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches);
     const outside = event => { if (!control.contains(event.target)) close(); };
     function close(focus = false) {
         menu.hidden = true; toggle.setAttribute('aria-expanded', 'false');
@@ -174,9 +195,123 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
         }));
         body.append(actions); cancel.focus();
     }
+    function sortFoldersDialog() {
+        close();
+        const { modal, body } = dialog('排序文件夹');
+        body.append(element('p', 'jd-dialog-intro', '调整文件夹在菜单与移动列表中的显示顺序；桌面端可拖动，改动自动保存。'));
+        const list = element('div', 'jd-folder-sort-list');
+        list.setAttribute('role', 'list');
+        let changed = false;
+        let dragFolderId = '';
+        const counts = new Map();
+        const validIds = new Set(foldersFor(settings()).map(f => f.id));
+        for (const entity of shell.entities.values()) {
+            if (entity.assistant) continue;
+            const fid = folderOf(entity, settings(), validIds);
+            if (fid) counts.set(fid, (counts.get(fid) || 0) + 1);
+        }
+        const clearDropHints = () => {
+            for (const el of list.querySelectorAll('.jd-folder-sort-over-top,.jd-folder-sort-over-bottom')) {
+                el.classList.remove('jd-folder-sort-over-top', 'jd-folder-sort-over-bottom');
+            }
+        };
+        const commitReorder = (id, targetIndex, focusId = '', focusAction = '') => {
+            if (!reorderFolder(settings(), id, targetIndex)) return;
+            changed = true;
+            save();
+            renderRows(focusId, focusAction);
+        };
+        const renderRows = (focusId = '', focusAction = '') => {
+            list.replaceChildren();
+            const folders = foldersFor(settings());
+            folders.forEach((folder, index) => {
+                const row = element('div', 'jd-folder-sort-row');
+                row.setAttribute('role', 'listitem');
+                row.dataset.folderId = folder.id;
+                row.draggable = !isCoarsePointer();
+                row.addEventListener('pointerdown', event => {
+                    row.draggable = event.pointerType === 'mouse' && !event.target?.closest?.('button');
+                }, { passive: true });
+                row.addEventListener('dragstart', event => {
+                    if (!row.draggable || !event.dataTransfer) { event.preventDefault(); return; }
+                    dragFolderId = folder.id;
+                    event.dataTransfer.setData('application/x-yantai-folder', folder.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                    row.classList.add('jd-dragging');
+                });
+                row.addEventListener('dragend', () => {
+                    dragFolderId = '';
+                    row.classList.remove('jd-dragging');
+                    clearDropHints();
+                });
+                row.addEventListener('dragover', event => {
+                    if (!dragFolderId || dragFolderId === folder.id) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    clearDropHints();
+                    const rect = row.getBoundingClientRect();
+                    const after = event.clientY >= rect.top + rect.height / 2;
+                    row.classList.add(after ? 'jd-folder-sort-over-bottom' : 'jd-folder-sort-over-top');
+                });
+                row.addEventListener('dragleave', event => {
+                    if (!row.contains(event.relatedTarget)) {
+                        row.classList.remove('jd-folder-sort-over-top', 'jd-folder-sort-over-bottom');
+                    }
+                });
+                row.addEventListener('drop', event => {
+                    if (!dragFolderId || dragFolderId === folder.id) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const sourceId = dragFolderId;
+                    const after = row.classList.contains('jd-folder-sort-over-bottom');
+                    dragFolderId = '';
+                    clearDropHints();
+                    const current = foldersFor(settings());
+                    const fromIdx = current.findIndex(f => f.id === sourceId);
+                    const overIdx = current.findIndex(f => f.id === folder.id);
+                    if (fromIdx < 0 || overIdx < 0) return;
+                    let targetIndex = after ? overIdx + 1 : overIdx;
+                    if (fromIdx < targetIndex) targetIndex -= 1;
+                    commitReorder(sourceId, targetIndex);
+                });
+
+                const grip = element('span', 'jd-folder-sort-grip', '⋮⋮');
+                grip.setAttribute('aria-hidden', 'true');
+                const meta = element('div', 'jd-folder-sort-meta');
+                const nameEl = element('span', 'jd-folder-sort-name', folder.name);
+                const countEl = element('span', 'jd-folder-sort-count', `${counts.get(folder.id) || 0} 张`);
+                meta.append(nameEl, countEl);
+
+                const controls = element('div', 'jd-folder-sort-controls');
+                const topBtn = button('置顶', 'jd-folder-sort-btn jd-folder-sort-top', () => commitReorder(folder.id, 0, folder.id, 'down'), `将「${folder.name}」移到最前`);
+                topBtn.dataset.action = 'top';
+                topBtn.disabled = index === 0;
+                const upBtn = button('↑', 'jd-folder-sort-btn', () => commitReorder(folder.id, index - 1, folder.id, index - 1 === 0 ? 'down' : 'up'), `上移「${folder.name}」`);
+                upBtn.dataset.action = 'up';
+                upBtn.disabled = index === 0;
+                const downBtn = button('↓', 'jd-folder-sort-btn', () => commitReorder(folder.id, index + 1, folder.id, index + 1 === folders.length - 1 ? 'up' : 'down'), `下移「${folder.name}」`);
+                downBtn.dataset.action = 'down';
+                downBtn.disabled = index === folders.length - 1;
+                controls.append(topBtn, upBtn, downBtn);
+                row.append(grip, meta, controls);
+                list.append(row);
+
+                if (focusId === folder.id && focusAction) {
+                    const target = controls.querySelector(`button[data-action="${focusAction}"]:not(:disabled)`) || controls.querySelector('button:not(:disabled)');
+                    target?.focus({ preventScroll: true });
+                }
+            });
+        };
+        renderRows();
+        const footer = element('div', 'jd-delete-actions');
+        footer.append(button('完成', 'jd-primary-button', () => modal.close()));
+        body.append(list, footer);
+        modal.addEventListener('close', () => { if (changed) redraw(); });
+    }
     function renderMenu() {
         menu.replaceChildren();
-        for (const folder of [{ id: 'all', name: '全部' }, { id: 'unfiled', name: '未分类' }, ...foldersFor(settings())]) {
+        const customFolders = foldersFor(settings());
+        for (const folder of [{ id: 'all', name: '全部' }, { id: 'unfiled', name: '未分类' }, ...customFolders]) {
             const option = button(folder.name, 'jd-folder-option', () => {
                 shell.scope = folder.id; shell.page = 0; close(true); shell.draw(); shell.remember();
             });
@@ -186,7 +321,8 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
         }
         const actions = element('div', 'jd-folder-actions');
         actions.append(button('＋ 新建文件夹', 'jd-folder-option', () => editFolder()));
-        const current = foldersFor(settings()).find(f => f.id === shell.scope);
+        if (customFolders.length >= 2) actions.append(button('排序文件夹', 'jd-folder-option', () => sortFoldersDialog()));
+        const current = customFolders.find(f => f.id === shell.scope);
         if (current) actions.append(button('重命名文件夹', 'jd-folder-option', () => editFolder(current)), button('删除文件夹', 'jd-folder-option', () => deleteFolder(current)));
         menu.append(actions);
         const tagged = new Set(); let hasNoTags = false;
@@ -309,7 +445,6 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
         checkbox.setAttribute('role', 'checkbox'); checkbox.setAttribute('aria-checked', 'false'); item.append(checkbox);
         let timer, pointer, suppressUntil = 0;
         const cancelHold = () => { clearTimeout(timer); timer = null; holds.delete(cancelHold); };
-        const isCoarsePointer = () => Boolean(globalThis.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches);
         main.addEventListener('click', event => {
             if (performance.now() < suppressUntil) { event.preventDefault(); event.stopImmediatePropagation(); return; }
             if (shell.organizing) { event.preventDefault(); event.stopImmediatePropagation(); select(entity); }

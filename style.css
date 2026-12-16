@@ -223,7 +223,24 @@ body.jd-bookshelf-home-active.jd-bookshelf-hide-composer:not(.stm-show-home-comp
 .jd-bookshelf .jd-page-size{width:auto;min-height:36px;margin:0;padding:4px 8px;border:1px solid var(--shelf-line);border-radius:3px;background:var(--shelf-panel);color:var(--shelf-ink);font:12px/1.5 var(--shelf-font);}
 .jd-page-size:focus-visible{outline:2px solid var(--shelf-ink);outline-offset:2px;}
 .jd-move-list{display:flex;flex-direction:column;gap:4px;}
-@media(max-width:650px){.jd-folder-toggle{max-width:100px!important;}.jd-pager{gap:4px 12px;}.jd-organizer-bar{gap:4px 12px;}.jd-shelf-info>.jd-text-button{min-height:36px;}}
+.jd-folder-sort-list{display:flex;flex-direction:column;gap:8px;max-height:min(420px,54dvh);overflow:auto;padding:2px 0;}
+.jd-folder-sort-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--shelf-line);border-radius:3px;background:var(--shelf-inset);transition:border-color .14s ease;}
+.jd-folder-sort-row[draggable="true"]{cursor:grab;}
+.jd-folder-sort-row[draggable="true"]:active{cursor:grabbing;}
+.jd-folder-sort-row:hover{border-color:var(--shelf-accent);}
+.jd-folder-sort-row.jd-folder-sort-over-top{box-shadow:inset 0 2px 0 0 var(--shelf-ink);}
+.jd-folder-sort-row.jd-folder-sort-over-bottom{box-shadow:inset 0 -2px 0 0 var(--shelf-ink);}
+.jd-folder-sort-grip{flex:0 0 auto;color:var(--shelf-muted);font-size:13px;line-height:1;letter-spacing:-1px;user-select:none;opacity:.75;}
+.jd-folder-sort-meta{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;}
+.jd-folder-sort-name{font-size:14px;line-height:1.45;color:var(--shelf-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.jd-folder-sort-count{flex:0 0 auto;font-size:11px;color:var(--shelf-muted);font-variant-numeric:tabular-nums;}
+.jd-folder-sort-controls{flex:0 0 auto;display:flex;align-items:center;gap:4px;}
+.jd-shelf-dialog .jd-folder-sort-btn{display:inline-flex;align-items:center;justify-content:center;min-width:34px;min-height:34px;margin:0;padding:0 8px;border:1px solid var(--shelf-line);border-radius:3px;background:var(--shelf-panel);color:var(--shelf-ink);font:13px/1 var(--shelf-font);}
+.jd-shelf-dialog .jd-folder-sort-btn:hover:not(:disabled){border-color:var(--shelf-ink);}
+.jd-shelf-dialog .jd-folder-sort-btn:disabled{opacity:.35;cursor:default;}
+.jd-shelf-dialog .jd-folder-sort-top{font-size:12px;}
+@media(hover:none) and (pointer:coarse){.jd-folder-sort-grip{display:none;}}
+@media(max-width:650px){.jd-folder-toggle{max-width:100px!important;}.jd-pager{gap:4px 12px;}.jd-organizer-bar{gap:4px 12px;}.jd-shelf-info>.jd-text-button{min-height:36px;}.jd-folder-sort-row{gap:8px;padding:8px 9px;}.jd-shelf-dialog .jd-folder-sort-btn{min-width:34px;min-height:36px;padding:0 7px;}}
 
 /* Version management stays in a compact, theme-following settings dialog. */
 .jd-version-actions{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0;}

@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.20",
+  "latest": "1.5.21",
   "releases": [
+    {
+      "version": "1.5.21",
+      "branch": "v1.5.21",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.21-helper.json",
+      "sha256": "0bcdaae303ed37bb9819716a3aa1ecfd6d1586b8760642da899ce14c129fc6b7",
+      "notes": "新增书架文件夹手动排序功能：当书架内拥有 2 个及以上文件夹时，文件夹下拉菜单自动显示「排序文件夹」入口；弹窗内展示各文件夹卡片数，支持手机与电脑端点击「置顶 / ↑ / ↓」微调顺序，电脑端还支持直接拖动排序，调整后自动保存并即时同步至文件夹菜单、移动卡片列表与配置备份。"
+    },
     {
       "version": "1.5.20",
       "branch": "v1.5.20",
