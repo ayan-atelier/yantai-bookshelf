@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.21",
+  "latest": "1.5.22",
   "releases": [
+    {
+      "version": "1.5.22",
+      "branch": "v1.5.22",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.22-helper.json",
+      "sha256": "75e77af94c55b18275c1f3bc5a7dfabf2353c22c9ffc3495510f6e9292990888",
+      "notes": "修复在书架删除角色卡并勾选「同时删除该卡专属主世界书」时，因酒馆原生隐藏表单 #character_world 残留引用触发延迟 saveCharacterDebounced() 回调 /api/characters/edit，导致已删角色卡被服务端套用默认紫色问号头像重新写回硬盘、需要删除第二遍的边界问题：删卡后先静默清空残留表单引用，且删专属世界书优先直调后端删除接口，杜绝误触发复活写回。"
+    },
     {
       "version": "1.5.21",
       "branch": "v1.5.21",

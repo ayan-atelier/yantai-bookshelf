@@ -935,19 +935,33 @@ async function inspectExclusivePrimaryWorldBook(entity, c, api, wiMod) {
     };
 }
 
+function clearStaleHostCharacterFormAfterDelete(avatar = '', worldName = '') {
+    const targetAvatar = String(avatar || '').trim();
+    const targetWorld = String(worldName || '').trim();
+    const avatarEl = document.getElementById('avatar_url_pole');
+    const worldEl = document.getElementById('character_world');
+    const curAvatar = String(avatarEl?.value || '').trim();
+    const curWorld = String(worldEl?.value || '').trim();
+    const matchedAvatar = Boolean(targetAvatar && curAvatar === targetAvatar);
+    const matchedWorld = Boolean(targetWorld && curWorld === targetWorld);
+    if (worldEl && (matchedAvatar || matchedWorld)) {
+        // 静默清空酒馆隐藏表单中已删角色残留的主世界书引用，避免后续删书或第三方 CHARACTER_DELETED 脚本触发 saveCharacterDebounced 复活紫色问号卡
+        worldEl.value = '';
+    }
+    if (avatarEl && matchedAvatar) {
+        avatarEl.value = '';
+    }
+}
+
 async function deleteExclusiveWorldBookSafe(worldName, c, wiMod) {
     const target = String(worldName || '').trim();
     if (!target) return false;
+    clearStaleHostCharacterFormAfterDelete('', target);
     // 若已被第三方脚本或原生删卡流程提前删掉，则直接视为已完成
     if (Array.isArray(wiMod?.world_names) && !wiMod.world_names.includes(target)) {
         return true;
     }
-    try {
-        if (typeof wiMod?.deleteWorldInfo === 'function') {
-            const ok = await wiMod.deleteWorldInfo(target);
-            if (ok !== false) return true;
-        }
-    } catch {}
+    // 优先直调后端删除接口 + 轻量同步列表，避开酒馆原生 deleteWorldInfo() 触发 saveCharacterDebounced() 回调 /api/characters/edit 招魂重写已删角色卡
     try {
         const res = await fetch(url('api/worldinfo/delete'), {
             method: 'POST',
@@ -955,17 +969,32 @@ async function deleteExclusiveWorldBookSafe(worldName, c, wiMod) {
             body: JSON.stringify({ name: target }),
             cache: 'no-store',
         });
-        if (!res.ok) return false;
-        if (typeof wiMod?.updateWorldInfoList === 'function') {
-            await wiMod.updateWorldInfoList().catch(() => {});
-        } else if (Array.isArray(wiMod?.world_names)) {
-            const idx = wiMod.world_names.indexOf(target);
-            if (idx >= 0) wiMod.world_names.splice(idx, 1);
+        if (res.ok) {
+            try { wiMod?.worldInfoCache?.delete?.(target); } catch {}
+            if (Array.isArray(wiMod?.selected_world_info)) {
+                const sIdx = wiMod.selected_world_info.indexOf(target);
+                if (sIdx >= 0) {
+                    wiMod.selected_world_info.splice(sIdx, 1);
+                    c?.saveSettingsDebounced?.();
+                }
+            }
+            if (typeof wiMod?.updateWorldInfoList === 'function') {
+                await wiMod.updateWorldInfoList().catch(() => {});
+            } else if (Array.isArray(wiMod?.world_names)) {
+                const idx = wiMod.world_names.indexOf(target);
+                if (idx >= 0) wiMod.world_names.splice(idx, 1);
+            }
+            return true;
         }
-        return true;
-    } catch {
-        return false;
-    }
+    } catch {}
+    try {
+        if (typeof wiMod?.deleteWorldInfo === 'function') {
+            clearStaleHostCharacterFormAfterDelete('', target);
+            const ok = await wiMod.deleteWorldInfo(target);
+            if (ok !== false) return true;
+        }
+    } catch {}
+    return false;
 }
 
 async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = null) {
@@ -1050,6 +1079,10 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
                 cache: 'no-store',
             });
             if (!response.ok) throw new Error(`角色卡删除失败（HTTP ${response.status}）`);
+            clearStaleHostCharacterFormAfterDelete(
+                entity.id,
+                worldDiag.worldName || deletedCharSnapshot?.data?.extensions?.world || '',
+            );
             if (c.tagMap && typeof c.tagMap === 'object' && entity.id in c.tagMap) {
                 delete c.tagMap[entity.id];
             }
@@ -1111,6 +1144,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
     try {
         const deleted = await api.deleteCharacter(entity.id, { deleteChats });
         if (!deleted) throw new Error('角色卡未删除，可能有正在保存的聊天。');
+        clearStaleHostCharacterFormAfterDelete(entity.id, worldDiag.worldName || '');
         let worldDeleted = false;
         if (deleteWorld && worldDiag.exclusive && worldDiag.worldName) {
             worldDeleted = await deleteExclusiveWorldBookSafe(worldDiag.worldName, c, wiMod);
