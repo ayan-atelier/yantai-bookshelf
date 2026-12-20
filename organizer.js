@@ -109,7 +109,7 @@ export function moveFolder(settings, id, delta) {
     return reorderFolder(settings, id, index + Math.trunc(step));
 }
 
-export function attachOrganizer({ shell, settings, save, redraw, element, button, dialog }) {
+export function attachOrganizer({ shell, settings, save, redraw, element, button, dialog, onBatchDelete = null }) {
     const control = element('div', 'jd-folder-control');
     const menu = element('div', 'jd-folder-menu'); menu.hidden = true;
     menu.setAttribute('role', 'group'); menu.setAttribute('aria-label', '角色文件夹');
@@ -399,8 +399,15 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
         sync();
     });
     const move = button('移至…', 'jd-text-button jd-move-selected', moveDialog);
+    const delBtn = typeof onBatchDelete === 'function'
+        ? button('删除', 'jd-text-button jd-delete-selected', () => {
+            const keys = [...shell.selected];
+            if (keys.length) void onBatchDelete(keys, shell);
+        }, '批量删除已选的单人角色卡')
+        : null;
     const done = button('完成', 'jd-text-button', () => { shell.organizing = false; shell.selected.clear(); sync(); });
-    bar.append(selectedLabel, selectPage, move, done);
+    if (delBtn) bar.append(selectedLabel, selectPage, move, delBtn, done);
+    else bar.append(selectedLabel, selectPage, move, done);
     function sync() {
         for (const key of shell.selected) if (!shell.entities.has(key) || shell.entities.get(key).assistant) shell.selected.delete(key);
         const folders = foldersFor(settings());
@@ -424,6 +431,17 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
         shell.root.classList.toggle('jd-organizing', shell.organizing);
         selectedLabel.textContent = `已选 ${shell.selected.size} 张`;
         move.disabled = !shell.selected.size;
+        if (delBtn) {
+            const deletableCount = [...shell.selected].filter(key => {
+                const entity = shell.entities.get(key);
+                return Boolean(entity && entity.kind === 'char' && !entity.assistant);
+            }).length;
+            delBtn.disabled = deletableCount === 0;
+            delBtn.textContent = deletableCount > 0 ? `删除 (${deletableCount})` : '删除';
+            delBtn.title = deletableCount > 0
+                ? `批量删除已选的 ${deletableCount} 张单人角色卡`
+                : '请选择单人角色卡以批量删除（群聊暂不支持在此批量删除）';
+        }
         const pageKeys = [...shell.visible.keys()].filter(key => !shell.entities.get(key)?.assistant);
         selectPage.textContent = pageKeys.length && pageKeys.every(key => shell.selected.has(key)) ? '取消本页' : '全选本页';
         for (const [key, item] of shell.visible) {

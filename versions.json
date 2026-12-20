@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.22",
+  "latest": "1.5.23",
   "releases": [
+    {
+      "version": "1.5.23",
+      "branch": "v1.5.23",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.5.23-helper.json",
+      "sha256": "4656b3ca521fa67d4f9cfe78cf7a8c20e25426797869d611bced901a9a84c286",
+      "notes": "两项整理体验升级：（1）整理模式操作栏（.jd-organizer-bar）支持顶部吸顶悬浮——平时逛书架不遮视野，长按卡片 0.5 秒或点击「整理」后，操作栏全程吸附在页面上方跟随滚动，向下翻卡再也不用滚回顶部才能点操作；（2）整理操作栏新增「批量删除」按钮，支持多选角色卡后一次性删除，二次确认窗清晰列出待删卡片并支持按需勾选同时删除聊天记录与独占主世界书（自动跳过群聊与共享世界书，并沿用防紫色问号复活安全删卡逻辑）。"
+    },
     {
       "version": "1.5.22",
       "branch": "v1.5.22",

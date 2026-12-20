@@ -206,9 +206,20 @@ body.jd-bookshelf-home-active.jd-bookshelf-hide-composer:not(.stm-show-home-comp
 .jd-tag-option{padding-left:18px!important;font-size:13px!important;}
 .jd-shelf-info>.jd-organize{margin-left:auto;}
 .jd-shelf-info>.jd-organize~.jd-text-button{margin-left:0;}
-.jd-organizer-bar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 18px;padding:7px 10px;margin:0 0 12px;border:1px solid var(--shelf-line);border-radius:3px;background:var(--shelf-panel);font-size:12px;}
+.jd-organizer-bar{position:sticky;top:calc(var(--jd-home-inset-top,0px) + 8px);z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;padding:7px 10px;margin:0 0 12px;border:1px solid var(--shelf-line);border-radius:4px;background:var(--shelf-panel);box-shadow:0 4px 16px rgba(0,0,0,.14);font-size:12px;}
+.jd-organizer-bar[hidden]{display:none!important;}
+@supports(color:rgb(from red r g b)){.jd-organizer-bar{background:rgb(from var(--shelf-panel) r g b / .96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);}}
+.jd-shelf-wide .jd-organizer-bar{top:66px;}
 .jd-organizer-bar>.jd-text-button:last-child{margin-left:auto;}
 .jd-bookshelf .jd-organizer-bar>.jd-text-button{min-height:36px;}
+.jd-bookshelf .jd-organizer-bar>.jd-delete-selected:not(:disabled){color:#c85a5a;}
+.jd-bookshelf .jd-organizer-bar>.jd-delete-selected:not(:disabled):hover,.jd-bookshelf .jd-organizer-bar>.jd-delete-selected:not(:disabled):focus-visible{color:#e06c6c;}
+.jd-batch-delete-list{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px;}
+.jd-batch-delete-chip{display:inline-flex;align-items:center;max-width:100%;padding:3px 9px;border:1px solid var(--shelf-line);border-radius:999px;background:var(--shelf-inset);color:var(--shelf-ink);font-size:12px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.jd-batch-delete-more{color:var(--shelf-muted);}
+.jd-batch-delete-check{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:13px;line-height:1.5;color:var(--shelf-ink);cursor:pointer;}
+.jd-batch-delete-check input{flex:0 0 auto;width:16px;height:16px;margin:0;accent-color:var(--shelf-ink);}
+.jd-batch-delete-note{margin:8px 0 0;font-size:12px;line-height:1.6;color:var(--shelf-muted);}
 .jd-selected-count{font-variant-numeric:tabular-nums;}
 .jd-select-card{display:none!important;}
 .jd-organizing .jd-card-tools{display:none;}

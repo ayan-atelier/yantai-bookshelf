@@ -87,10 +87,10 @@ const oldEmbedded = extractEmbedded(old);
 const embedded = buildEmbedded(oldEmbedded);
 const next = {
     ...old,
-    name: '砚台 · 角色书架 V1.5.22（酒馆助手版）',
-    info: `# 砚台 · 角色书架 V1.5.22\n创意与测试：阿砚 · 代码：Codex\n修复删除角色卡并勾选「同时删除专属主世界书」时，因酒馆原生隐藏表单 #character_world 残留引用在删书后触发 saveCharacterDebounced() 回调 /api/characters/edit，导致已删角色被套用默认紫色问号头像重新写回硬盘、需要删除第二遍的边界问题。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
+    name: '砚台 · 角色书架 V1.5.23（酒馆助手版）',
+    info: `# 砚台 · 角色书架 V1.5.23\n创意与测试：阿砚 · 代码：Codex\n整理模式操作栏升级吸顶悬浮（向下翻卡整理时操作栏始终跟随在顶部，无需回顶；平时浏览不占视野）并新增「批量删除角色卡」按钮，支持二次确认清单、按需勾选同时删聊天记录与独占主世界书（自动避开共享世界书与群聊、防紫问号复活），长按卡片 0.5 秒或点「整理」即可直接进入多选整理。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
 };
 next.content = rebuildContent(old.content, embedded);
-next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.22 · 酒馆助手版');
-write('releases/yantai-bookshelf-v1.5.22-helper.json', JSON.stringify(next, null, 2) + '\n');
-console.log(`built releases/yantai-bookshelf-v1.5.22-helper.json (${next.content.length} chars)`);
+next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.23 · 酒馆助手版');
+write('releases/yantai-bookshelf-v1.5.23-helper.json', JSON.stringify(next, null, 2) + '\n');
+console.log(`built releases/yantai-bookshelf-v1.5.23-helper.json (${next.content.length} chars)`);

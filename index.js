@@ -543,7 +543,7 @@ function dialog(title, wide = false) {
 
 function setBusy(value) {
     opening = value;
-    document.querySelectorAll('.jd-open-card,.jd-open-chat,.jd-open-native,.jd-new-chat,.jd-delete-chat,.jd-edit-alias,.jd-add-character,.jd-delete-character,.jd-replace-avatar,#jd-bookshelf-settings button').forEach(el => { el.disabled = value; });
+    document.querySelectorAll('.jd-open-card,.jd-open-chat,.jd-open-native,.jd-new-chat,.jd-delete-chat,.jd-edit-alias,.jd-add-character,.jd-delete-character,.jd-delete-selected,.jd-replace-avatar,#jd-bookshelf-settings button').forEach(el => { el.disabled = value; });
     document.getElementById('jd-bookshelf-open')?.setAttribute('aria-disabled', String(value));
 }
 async function safeAction(action) {
@@ -1189,6 +1189,305 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
     }
 }
 
+async function inspectExclusiveWorldBooksForBatch(charEntities, c, api, wiMod) {
+    const list = Array.isArray(c?.characters) ? c.characters : [];
+    const deletingAvatars = new Set(charEntities.map(e => e.id).filter(Boolean));
+    const deletingStems = new Set([...deletingAvatars].map(id => fileStem(id)));
+
+    const knownNames = [];
+    if (Array.isArray(wiMod?.world_names)) {
+        for (const n of wiMod.world_names) {
+            const clean = typeof n === 'string' ? n.trim() : '';
+            if (clean && !knownNames.includes(clean)) knownNames.push(clean);
+        }
+    }
+    if (!knownNames.length && typeof c?.getWorldInfoNames === 'function') {
+        try {
+            for (const n of c.getWorldInfoNames() || []) {
+                const clean = typeof n === 'string' ? n.trim() : '';
+                if (clean && !knownNames.includes(clean)) knownNames.push(clean);
+            }
+        } catch {}
+    }
+    if (!knownNames.length) {
+        const sel = document.getElementById('world_info') || document.getElementById('world_editor_select');
+        if (sel?.options) {
+            for (const opt of sel.options) {
+                const txt = String(opt?.textContent || '').trim();
+                if (opt?.value !== '' && txt && !knownNames.includes(txt)) knownNames.push(txt);
+            }
+        }
+    }
+
+    const rawCharLore =
+        (Array.isArray(wiMod?.world_info?.charLore) && wiMod.world_info.charLore) ||
+        (Array.isArray(c?.worldInfo?.charLore) && c.worldInfo.charLore) ||
+        [];
+    const globalSelected =
+        (Array.isArray(wiMod?.selected_world_info) && wiMod.selected_world_info) ||
+        (Array.isArray(c?.worldInfo?.globalSelect) && c.worldInfo.globalSelect) ||
+        [];
+
+    const candidateBooks = new Set();
+    for (const entity of charEntities) {
+        const chid = list.findIndex(item => item && item.avatar === entity.id);
+        if (chid >= 0 && list[chid]?.shallow && typeof api?.unshallowCharacter === 'function') {
+            await api.unshallowCharacter(chid).catch(() => {});
+        }
+        const charObj = (chid >= 0 ? list[chid] : null) || charFor(entity);
+        const rawWorld = String(charObj?.data?.extensions?.world || '').trim();
+        if (!rawWorld) continue;
+        if (knownNames.length > 0 && !knownNames.includes(rawWorld)) continue;
+        candidateBooks.add(rawWorld);
+    }
+
+    const exclusiveBooks = [];
+    const sharedBooks = [];
+    for (const bookName of candidateBooks) {
+        const sharedByRemainingChar = list.some(
+            other => other && !deletingAvatars.has(other.avatar) && String(other?.data?.extensions?.world || '').trim() === bookName,
+        );
+        const sharedByRemainingExtra = rawCharLore.some(entry => {
+            if (!entry || typeof entry.name !== 'string') return false;
+            if (deletingAvatars.has(entry.name) || deletingStems.has(entry.name)) return false;
+            return Array.isArray(entry.extraBooks) && entry.extraBooks.some(b => String(b || '').trim() === bookName);
+        });
+        const isGlobal = globalSelected.some(b => String(b || '').trim() === bookName);
+        if (!sharedByRemainingChar && !sharedByRemainingExtra && !isGlobal) {
+            exclusiveBooks.push(bookName);
+        } else {
+            sharedBooks.push(bookName);
+        }
+    }
+    return { exclusiveBooks, sharedBooks };
+}
+
+async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
+    if (opening || !Array.isArray(selectedKeys) || !selectedKeys.length) return;
+    const entities = selectedKeys.map(key => shell?.entities?.get?.(key)).filter(Boolean);
+    const charTargets = entities.filter(entity => entity.kind === 'char' && !entity.assistant);
+    const skippedGroups = entities.filter(entity => entity.kind === 'group');
+    if (!charTargets.length) {
+        if (shell?.notice) shell.notice.textContent = '当前仅支持批量删除单人角色卡（群聊请前往酒馆群聊面板删除）。';
+        return;
+    }
+
+    const preConfirmAnchor = rootHome?.root?.isConnected ? captureHomeScrollAnchor() : null;
+    let api, wiMod;
+    try {
+        [api, wiMod] = await Promise.all([loadCore(), loadWorldInfo().catch(() => null)]);
+    } catch {
+        report('当前酒馆接口暂不可用，请刷新后重试。');
+        return;
+    }
+
+    const c = ctx();
+    const { exclusiveBooks, sharedBooks } = await inspectExclusiveWorldBooksForBatch(charTargets, c, api, wiMod);
+
+    const { modal, body, notice } = dialog(`批量删除 ${charTargets.length} 张角色卡`);
+    modal.classList.add('jd-delete-dialog');
+    body.append(element('p', 'jd-dialog-intro', '删除后无法撤销，请确认不再需要以下角色卡：'));
+
+    const previewWrap = element('div', 'jd-batch-delete-list');
+    const maxPreview = 8;
+    for (const entity of charTargets.slice(0, maxPreview)) {
+        previewWrap.append(element('span', 'jd-batch-delete-chip', entity.name || entity.id));
+    }
+    if (charTargets.length > maxPreview) {
+        previewWrap.append(element('span', 'jd-batch-delete-chip jd-batch-delete-more', `+ 其余 ${charTargets.length - maxPreview} 张`));
+    }
+    body.append(previewWrap);
+
+    if (skippedGroups.length > 0) {
+        body.append(element('p', 'jd-batch-delete-note', `已自动跳过 ${skippedGroups.length} 个群聊（本次仅删除单人角色卡）。`));
+    }
+
+    const chatsCheckWrap = element('label', 'jd-batch-delete-check');
+    const chatsCheck = element('input', '');
+    chatsCheck.type = 'checkbox';
+    chatsCheck.id = 'jd-batch-del-chats';
+    chatsCheckWrap.append(chatsCheck, element('span', '', '同时删除这些角色卡的聊天记录'));
+    body.append(chatsCheckWrap);
+
+    let worldsCheck = null;
+    if (exclusiveBooks.length > 0) {
+        const worldWrap = element('label', 'jd-batch-delete-check');
+        worldsCheck = element('input', '');
+        worldsCheck.type = 'checkbox';
+        worldsCheck.id = 'jd-batch-del-worlds';
+        const previewBooks = exclusiveBooks.slice(0, 3).map(n => `《${n}》`).join('、');
+        const suffix = exclusiveBooks.length > 3 ? ` 等 ${exclusiveBooks.length} 本` : `（共 ${exclusiveBooks.length} 本）`;
+        worldWrap.append(worldsCheck, element('span', '', `同时删除专属主世界书 ${previewBooks}${suffix}`));
+        body.append(worldWrap);
+    }
+    if (sharedBooks.length > 0) {
+        body.append(element('p', 'jd-batch-delete-note', `另有 ${sharedBooks.length} 本主世界书仍被其他角色或全局使用，本次保留不删。`));
+    }
+
+    let running = false;
+    const cancel = button('取消', 'jd-secondary-button', () => { if (!running) modal.close(); });
+    const commit = button(`确认删除 (${charTargets.length})`, 'jd-primary-button jd-delete-confirm', async () => {
+        if (running) return;
+        running = true;
+        cancel.disabled = true;
+        commit.disabled = true;
+        const deleteChats = Boolean(chatsCheck.checked);
+        const deleteWorlds = Boolean(worldsCheck?.checked);
+
+        const wasOnHomeShelf = Boolean(rootHome?.root?.isConnected || preConfirmAnchor);
+        const liveAnchor = rootHome?.root?.isConnected ? captureHomeScrollAnchor() : null;
+        const savedHomeAnchor = wasOnHomeShelf
+            ? {
+                chatTop: Math.max(liveAnchor?.chatTop ?? 0, preConfirmAnchor?.chatTop ?? 0),
+                docTop: Math.max(liveAnchor?.docTop ?? 0, preConfirmAnchor?.docTop ?? 0),
+            }
+            : { chatTop: 0, docTop: 0 };
+
+        pendingHomeScrollAnchor = wasOnHomeShelf ? savedHomeAnchor : null;
+        setBusy(true);
+        const succeeded = [];
+        const failed = [];
+        let deletedActiveCard = false;
+
+        try {
+            const s = settings();
+            for (let i = 0; i < charTargets.length; i++) {
+                const entity = charTargets[i];
+                commit.textContent = `正在删除 (${i + 1}/${charTargets.length})…`;
+                try {
+                    const isActiveCard = activeEntityKeyFromContext() === entity.key;
+                    const deletedChid = Array.isArray(c.characters)
+                        ? c.characters.findIndex(item => item && item.avatar === entity.id)
+                        : -1;
+                    const deletedCharSnapshot = (deletedChid >= 0 && c.characters?.[deletedChid]) || charFor(entity) || { avatar: entity.id, name: entity.name };
+                    const cardWorldName = String(deletedCharSnapshot?.data?.extensions?.world || '').trim();
+
+                    if (isActiveCard && typeof api.deleteCharacter === 'function') {
+                        if (wasOnHomeShelf) preservingHomeDelete = true;
+                        const ok = await api.deleteCharacter(entity.id, { deleteChats });
+                        if (!ok) throw new Error('当前角色卡正忙，未能删除');
+                        deletedActiveCard = true;
+                        clearStaleHostCharacterFormAfterDelete(entity.id, cardWorldName);
+                    } else {
+                        const response = await fetch(url('api/characters/delete'), {
+                            method: 'POST',
+                            headers: c.getRequestHeaders(),
+                            body: JSON.stringify({ avatar_url: entity.id, delete_chats: deleteChats }),
+                            cache: 'no-store',
+                        });
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        clearStaleHostCharacterFormAfterDelete(entity.id, cardWorldName);
+                        if (c.tagMap && typeof c.tagMap === 'object' && entity.id in c.tagMap) {
+                            delete c.tagMap[entity.id];
+                        }
+                        const evtTypes = c.eventTypes || c.event_types;
+                        if (evtTypes?.CHARACTER_DELETED && typeof c.eventSource?.emit === 'function') {
+                            try {
+                                await c.eventSource.emit(evtTypes.CHARACTER_DELETED, {
+                                    id: deletedChid >= 0 ? deletedChid : undefined,
+                                    character: deletedCharSnapshot,
+                                });
+                            } catch {}
+                        }
+                        if (!hasSelection() && deletedChid >= 0 && Array.isArray(c.characters)) {
+                            c.characters.splice(deletedChid, 1);
+                        }
+                    }
+
+                    delete s.favorites[entity.key];
+                    s.pinned = s.pinned.filter(k => k !== entity.key);
+                    if (s.organizer?.assignments && typeof s.organizer.assignments === 'object') {
+                        delete s.organizer.assignments[entity.key];
+                    }
+                    shell?.selected?.delete?.(entity.key);
+                    succeeded.push(entity);
+                } catch (err) {
+                    failed.push(`${entity.name || entity.id}（${err?.message || '失败'}）`);
+                }
+            }
+
+            let deletedWorldsCount = 0;
+            if (deleteWorlds && succeeded.length > 0 && exclusiveBooks.length > 0) {
+                const succeededAvatars = new Set(succeeded.map(e => e.id));
+                const listNow = Array.isArray(c.characters) ? c.characters : [];
+                for (const bookName of exclusiveBooks) {
+                    const stillReferenced = listNow.some(
+                        ch => ch && !succeededAvatars.has(ch.avatar) && String(ch?.data?.extensions?.world || '').trim() === bookName,
+                    );
+                    if (stillReferenced) continue;
+                    const ok = await deleteExclusiveWorldBookSafe(bookName, c, wiMod);
+                    if (ok) deletedWorldsCount += 1;
+                }
+            }
+
+            if (succeeded.length > 0) {
+                save();
+                invalidateArchiveData();
+            }
+            if (deletedActiveCard) {
+                preservingHomeDelete = false;
+                dismissedHome = false;
+            }
+            if (typeof c.getCharacters === 'function') {
+                await c.getCharacters().catch(() => {});
+                invalidateArchiveData();
+            }
+            if (failed.length === 0 && shell) {
+                shell.selected.clear();
+                shell.organizing = false;
+            }
+            if (modal.open) modal.close();
+
+            if (deletedActiveCard && enabledRuntime && settings().enabled && !hasSelection() && !document.querySelector('#chat .welcomePanel')) {
+                await recoverFromSafetyChat({ restoreAnchor: savedHomeAnchor, allowEmptyChat: true });
+            } else {
+                reconcileHome();
+            }
+            for (const view of shells) view.draw();
+            if (enabledRuntime && settings().enabled && !hasSelection() && rootHome?.root?.isConnected) {
+                rootHome.root.querySelector('.jd-search')?.blur?.();
+                lockHomeScrollPosition(savedHomeAnchor);
+            } else {
+                pendingHomeScrollAnchor = null;
+            }
+
+            const summaryParts = [];
+            if (succeeded.length > 0) {
+                summaryParts.push(
+                    deletedWorldsCount > 0
+                        ? `已批量删除 ${succeeded.length} 张角色卡与 ${deletedWorldsCount} 本专属世界书`
+                        : `已批量删除 ${succeeded.length} 张角色卡`,
+                );
+            }
+            if (failed.length > 0) {
+                summaryParts.push(`${failed.length} 张未删除：${failed.slice(0, 3).join('、')}`);
+            }
+            const summaryText = summaryParts.join('；') || '未删除任何角色卡。';
+            if (shell?.notice) shell.notice.textContent = summaryText;
+            if (succeeded.length > 0 && failed.length === 0) {
+                globalThis.toastr?.success(summaryText, '砚台 · 角色书架');
+            } else if (failed.length > 0) {
+                globalThis.toastr?.warning(summaryText, '砚台 · 角色书架');
+            }
+        } catch (error) {
+            preservingHomeDelete = false;
+            pendingHomeScrollAnchor = null;
+            notice.textContent = error?.message || '批量删除失败，请刷新后重试。';
+            cancel.disabled = false;
+            commit.disabled = false;
+            commit.textContent = `确认删除 (${charTargets.length})`;
+            running = false;
+        } finally {
+            setBusy(false);
+        }
+    });
+
+    const actions = element('div', 'jd-delete-actions');
+    actions.append(cancel, commit);
+    body.append(actions);
+    cancel.focus();
+}
+
 function editAlias(entity, row, refresh) {
     const { modal, body } = dialog('存档显示名');
     const input = element('input', 'jd-input'); input.type = 'text'; input.maxLength = 90;
@@ -1672,6 +1971,7 @@ function createShelf(isHome = false) {
         if (rememberShelfView(settings(), { scope: shell.scope, filter: shell.filter, page: shell.query ? 0 : shell.page })) save();
     };
     shell.organizer = attachOrganizer({ shell, settings, save, element, button, dialog,
+        onBatchDelete: (keys, viewShell) => batchDeleteCharactersFromShelf(keys, viewShell),
         redraw: () => { for (const view of shells) view.draw(); } });
     tabs.append(shell.organizer.control);
     const favoriteTab = button('收藏', 'jd-tab', () => { shell.filter = shell.filter === 'favorites' ? 'all' : 'favorites'; shell.page = 0; shell.draw(); shell.remember(); });
