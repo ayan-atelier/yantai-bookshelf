@@ -1,141 +1,105 @@
-# 砚台 · 角色书架
+<p align="right">
+  <strong>English</strong> · <a href="./README_zh.md">简体中文</a>
+</p>
 
-V1.5.13 · 创意与测试：阿砚 · 代码：Codex
+# Bookshelf — Character Gallery
 
-让酒馆首页以 3:4 竖版角色卡展示，提供轻量角色分类与存档管理。颜色、字体跟随当前酒馆主题。原名「静读 · 角色书架」。
+A clean, theme-aware **3:4 portrait & 1:1 square character card gallery** for SillyTavern's home screen — with custom folders, tag filters, chat archive previews, alternate cover galleries, and multi-select organizing.
 
-## V1.5.13 更新
+> **100% local & non-destructive.** Bookshelf never modifies your character files or chat history unless you explicitly delete or replace an avatar, makes zero AI/API calls, and lets you switch back to SillyTavern's vanilla welcome screen in one click.
 
-- 恢复角色卡右上角「置顶」按钮原本的克制纯白配色，与收藏/多封面角标保持统一素雅观感（保留返回书架首页时顶部工具栏回顶定位优化）。
+![Bookshelf Desktop Gallery](assets/preview-gallery.webp)
 
-## V1.5.12 更新
+## Why Bookshelf?
 
-- 优化每次从聊天返回书架首页时的滚动位置：补齐短时回顶锁定（用户一触屏/滚轮即刻释放，绝不抢手），避免酒馆关闭聊天后异步滚底把顶部「全部 / 收藏 / 排序」工具栏顶出视野只剩第一排封面贴顶。
-- 强化已置顶角色卡右上角「置顶」图标的视觉对比（激活态改用暖金实心高亮，在柔底圆钮、无底图标与迷你角标三种样式下都能一眼区分置顶与未置顶）。
+SillyTavern's default character list works great for a handful of cards, but once your library grows past 30–300+ characters, finding a specific card, picking up an older chat branch, or grouping worlds together gets slow.
 
-## V1.5.11 更新
+Bookshelf turns the empty welcome screen into a fast, visual gallery that automatically inherits your active SillyTavern theme colors and fonts — and opens as a modal overlay mid-chat whenever you want to switch characters.
 
-- 修复在 **TauriTavern（TT）** 或安装 **MVU 等变量脚本** 的大体积存档（如数 MB 聊天分支）下，从书架点击旧分支/指定存档时偶发卡进默认一号存档并弹出 `Timed out waiting for condition to be true` 反复切不过去的问题：
-  - 从书架首页或跨角色点击指定存档时，先预载角色信息并直达目标存档（兼容 TT `chatFile` 透传），不再先白白加载默认旧存档触发额外脚本写盘，切档更稳更快；
-  - 同一角色内切档跳过重复选卡，直接走原生存档切换；
-  - 为单人卡与群聊切档统一补齐最长 15 秒的保存锁宽容等待与超时退避自动重试，并兼容 `.jsonl` 后缀规范化比对，彻底避免撞上酒馆原生 1 秒保存锁超时。
+## Features
 
-## V1.5.10 更新
+- **Flexible Gallery Layout (`3:4 Portrait` or `1:1 Square`)**
+  - Switch between `3:4 Portrait` and `1:1 Square` covers (great for Chub / square avatars), `Auto` or fixed `3–6` desktop columns, `2` or `3` mobile columns, corner radius, and minimal portrait-wall mode — all live from the toolbar **Settings** button.
+  - Adapts automatically to your active SillyTavern UI theme (dark, light, or custom CSS themes).
+- **Chat Archive Browser & Previews**
+  - Click any character card to see all saved chats sorted by last played, with timestamps, message counts, file sizes, and clean 3-line message previews (HTML/thinking tags stripped).
+  - Rename display labels (non-destructive aliases), start a `+ New Chat`, delete chats safely, or toggle **"Click card to resume latest chat directly"** in Settings.
+- **Custom Folders, Tag Filters & Sorting**
+  - Group characters into display-only folders (drag-and-drop on desktop, reorder folders anytime, or multi-select via **Organize** — long-press a card for 0.5s on mobile). Deleting a folder never touches your characters or chats.
+  - Filter temporarily by native SillyTavern tags (including **Untagged**), **Favorites**, search by name/tag, and sort by *Recently played*, *Recently added*, *Oldest first*, *Most chats*, or *Name (A–Z)*.
+- **Cover Framing & Alternate Cover Galleries**
+  - Adjust each card's `object-position` focal point or replace the card avatar right from the shelf.
+  - Upload multiple alternate portraits per character and shuffle covers on each home visit.
+- **Built for Large Libraries**
+  - Paginated rendering (20 or 40 cards per page), lazy chat counting via `IntersectionObserver`, and a local IndexedDB WebP thumbnail cache (`810×1080`) so 300–1,000+ high-res PNG cards stay smooth and light on mobile memory.
+- **Safe Single & Batch Character Deletion**
+  - Optionally deletes a character's **exclusive** primary lorebook while automatically protecting any lorebook shared with other characters or active globally.
+- **Bilingual UI (English & 简体中文)**
+  - Automatically follows your SillyTavern language setting, with an instant live switcher inside Settings and the Extensions drawer.
 
-- 在书架设置中新增 **「点击卡片直接进入最新存档」** 可选开关（默认关闭，保持先看存档列表的习惯）：开启后点击角色/群聊卡片可直接进入最新存档续聊（尚未聊过的新卡会自动进入开场白），需要切换旧存档或新建对话时，点击封面左下角「X 个存档」标签（或在聊天内使用原生存档管理）即可随时查看全部存档；同步与《SillyTavern 伴侣》的「角色书架设置」面板实时互通。
+## Screenshots
 
-## V1.5.9 更新
+### 1:1 Square Grid & Flexible Layouts
+Switch live between `3:4 Portrait` and `1:1 Square` covers (ideal for square avatars from Chub or JanitorAI), `3–6` desktop columns, corner radius, and clean portrait-wall mode:
 
-- 修复替换角色卡面后每次重进酒馆仍回退显示旧卡面、必须点刷新才生效且重装插件无效的缓存 Bug：持久化记录角色封面版本戳（同时穿透浏览器图片缓存与 IndexedDB 缩略图缓存），换封面 / 编辑角色卡 / 点书架刷新时彻底清理对应 IndexedDB 旧缩略图并防并发写回，且升级后自动清空历史 v1 残留旧图缓存，开箱即恢复最新卡面。
+![Bookshelf 1:1 Square Gallery](assets/preview-square.webp)
 
-## V1.5.8 更新
+### Chat Archive Browser
+Browse every saved chat for a character with readable 3-line previews, custom display aliases, branch badges, and one-click `+ New Chat`:
 
-- 修复「多封面图库」弹窗点击 `+ 上传立绘` 选图后静默不生效的 Bug：在重置 `<input type="file">` 之前先将浏览器实时 `FileList` 拷贝为数组，确保所选封面立绘正常上传、显示缩略图并触发轮换；同步兼容反斜杠路径与图库上限提示。
+![Bookshelf Chat Archive Dialog](assets/preview-archives.webp)
 
-## V1.5.7 更新
+### Multi-Cover Gallery & Shuffle
+Upload alternate portraits per character, adjust each cover's focal point live, and shuffle covers automatically whenever you return home:
 
-- 新增 **「书架外观与卡片设置」**：支持自由调整电脑端每行 3~6 列（或自动）、手机端每行 2/3 列、封面 3:4 竖版或 1:1 方形、卡片圆角（直角/微圆/标准/大圆），以及右上角快捷按钮样式（柔底圆钮 / 无底图标 / 迷你角标）与置顶、收藏、裁切、多封面图库 4 枚按钮独立显隐；卡片底部存档数、标签和整条底部信息栏也可按需隐藏。
-- 独立书架内置轻量 **多封面图库管理弹窗**（上传/删图/开关轮换，与《砚台 · SillyTavern 伴侣》角色多封面数据完全互通）。
-- 优化入口与观感：刷新按钮精简为纯图标，扩展抽屉内操作钮整合为清爽单行；未安装《SillyTavern 伴侣》时在书架右上角「原版首页」右侧直接展示「设置」按钮，已安装伴侣的用户可直接从伴侣设置「配套增强 → 角色书架首页 → 设置」一站调节。
+![Bookshelf Cover Gallery Modal](assets/preview-gallery-modal.webp)
 
-## V1.5.6 更新
+### Live Layout & Appearance Settings
+Adjust columns, `3:4` vs `1:1` covers, corner buttons, card metadata, direct-resume behavior, and language with live preview:
 
-- 原生兼容《美化-反色 3.8.7》等界面调色脚本：为 3:4 角色卡封面与裁切预览图统一补齐 `data-th-color-preserve="1"` 官方保色标记，反色时不再连带反色角色卡封面。
-- 压平非博客小站主题下首页隐藏欢迎块残余内边距，并提亮日间模式下卡片右上角置顶/收藏角标对比度。
+![Bookshelf Settings Dialog](assets/preview-settings.webp)
 
-## V1.5.5 更新
+### Mobile Ready
+Clean 2-column (or compact 3-column) touch layout with zero horizontal overflow:
 
-- 在书架扩展设置中新增 **「首页隐藏底部输入栏」** 独立开关（默认开启保持全幅清爽看卡；习惯在首页点击底部魔法棒菜单或输入指令的玩家取消勾选即可立即显示）。
+<p align="center">
+  <img src="assets/preview-mobile.webp" alt="Bookshelf Mobile Layout" width="340" />
+</p>
 
-## V1.5.4 更新
+## Installation
 
-- 书架首页自动隐藏酒馆原生底部的“未选择任何角色”禁用输入栏（`#form_sheld`），让默认主题及未自带隐藏规则的美化在手机与电脑端都能全幅清爽浏览角色卡；点击右上角「原版首页」或进入任意角色对话时立即原样恢复。
+**Requirements:** SillyTavern `1.14.0` or newer. Pure frontend extension — no server plugin required.
 
-## V1.5.3 更新
+### Option 1: SillyTavern Extensions Menu (Recommended)
+1. Open SillyTavern → **Extensions** (stacked blocks icon) → **Install extension**.
+2. Paste the repository URL:
+   ```text
+   https://github.com/ayan-atelier/yantai-bookshelf
+   ```
+3. Leave branch/tag blank and click **Install**, then reload SillyTavern.
 
-- 新增大卡库 810×1080（92% WebP）本地 IndexedDB 高清封面缓存：针对几百至上千张角色卡的大体积原始 PNG，闲时双路限流编码并优先命中毫秒级缩略图缓存，更换封面或编辑卡片时自动精准刷新，大幅降低手机端与平板显存占用防闪退。
-- 原生兼容「QuietRoom.org（博客小站）」原版主题与脚本：书架首页保留 0 高度隐形宽度标尺与头图排序，无需改动博客小站代码即可正常显示主页头图、多图轮播并支持直接点击头图换图。
-
-## V1.5.2 更新
-
-- 修复在书架首页删除角色卡后，被酒馆原生延迟贴底滚动（`printMessages` / `scrollOnMediaLoad`）拉到书架最底部的问题：删卡前锚定原滚动位置，删卡恢复后拦截异步贴底跳转（任意手动滚轮/触屏操作即刻接管），无需再手动拉回。
-
-## V1.5.1 更新
-
-- 修复在书架首页删除角色卡（或删空最后一份存档）后，被酒馆原生 `SAFETY_CHAT` 安全占位页踢出书架并需要再退一次的问题：删除完成后自动清理安全占位页、原地留驻书架并保持浏览滚动位置。
-
-## V1.5.0 更新
-
-- 支持与《砚台 · SillyTavern 伴侣》角色封面图库联动，每次回书架支持按角色多张备用立绘自动随机轮换展示，并精简卡片右上角置顶与收藏为微透圆钮。
-- 优化存档缓存粒度，切入或离开单张卡片时仅失效当前角色缓存，大幅提升大卡库翻页响应速度；统计栏导入图标升级为 1.5px 线性图标。
-
-## V1.4.4–V1.4.5 更新
-
-- 书架统计栏新增原生“从文件导入”图标，直接打开酒馆的角色卡文件选择器，不离开书架。
-- “全部 ▾”新增“标签视图”：按角色卡已有标签临时筛选，也提供“无标签”视图。标签视图不会新建文件夹，也不会改变手动分类；一张卡有多个标签时会出现在多个标签视图中。
-- 为标签筛选保留角色卡的完整标签集合，卡片上仍只显示少量标签作为预览。
-- 卡片封面工具仍保留原来的书架裁切功能，并新增“更换角色卡封面”；存档页底部增加原生风格的角色卡删除入口和二次确认。
-
-已有角色文件的卡片可以直接替换封面；没有原始角色文件的占位卡仍请使用酒馆原生编辑页添加封面。
-
-## V1.4.3 更新
-
-- 新增首页浮动栏自动避让：根据工具栏和输入栏的实际位置补足空间，让顶部分组入口和底部分页可以正常操作。
-- 已经留好空间的布局不重复加空白。切换主题、横竖屏、窗口尺寸变化或输入栏展开后重新测量，不持续轮询角色卡。
-- 修复更新按钮禁用时鼠标仍显示转圈的问题：只有检查或切换版本期间显示等待状态。
-- 保留 V1.4.2 的苹果端分类菜单与主题毛玻璃兼容修复。
-
-布局兼容测试版已由作者在反馈场景下试用确认。完全自建的工具栏或特殊滚动布局，仍可能需要主题文件进一步适配。
-
-## 安装与更新
-
-现在提供 GitHub 链接安装和酒馆助手 JSON 两种方式，选一种，只启用一份书架。
-
-### GitHub 链接安装
-
-最低要求：SillyTavern 1.14.0。在酒馆“扩展 → 安装扩展”中粘贴：
-
-```text
-https://github.com/ayan-atelier/yantai-bookshelf
+### Option 2: Git Clone
+Clone into your SillyTavern `public/scripts/extensions/third-party/` folder:
+```bash
+git clone https://github.com/ayan-atelier/yantai-bookshelf.git
 ```
 
-分支或标签留空。安装后刷新酒馆，在“扩展 → 砚台 · 角色书架”开启首页书架。
+## Quick Tips
 
-已使用 V1.4.1–V1.4.3 的用户，在书架设置的“版本与更新”中点击“检查更新”，选择“更新到 V1.4.4”，确认后刷新酒馆。原来的安装网址不变。
+- **Return to Vanilla Home anytime:** Click **ST Home** (or the home icon on narrow phones) in the top-right toolbar. A **Bookshelf** shortcut remains in SillyTavern's welcome shortcuts to jump right back.
+- **Open mid-chat:** Click **Extensions Menu (wand icon) → Bookshelf** to browse or switch characters without leaving your current view.
+- **Organize on mobile:** Long-press any character card for 0.5 seconds (or tap **Organize**) to enter multi-select mode with a sticky action bar for moving or batch-deleting characters.
+- **Keep the bottom composer on Home:** Uncheck *"Hide bottom composer on home screen"* inside **Extensions → Bookshelf — Character Gallery** if you prefer keeping the wand menu visible on the home screen.
 
-### 酒馆助手版
+## Development & Tests
 
-下载 [yantai-bookshelf-v1.5.9-helper.json](https://github.com/ayan-atelier/yantai-bookshelf/raw/refs/heads/main/releases/yantai-bookshelf-v1.5.9-helper.json)，导入酒馆助手的全局脚本库，开启全局脚本总开关和这份书架脚本，再刷新酒馆。
+Zero build step required. Run the unit tests and headless Chromium smoke checks directly with Node.js (v20+):
 
-V1.4.1 及之后的助手版可在“版本与更新”中更新，需要助手提供 `getScriptTrees` / `updateScriptTreesWith` 接口（4.8.0 起）。更早的书架或不支持在线更新的助手版本可重新导入新版 JSON。
+```bash
+node --test test/bookshelf.test.mjs
+node test/browser-smoke.mjs
+```
 
-### 测试版迁移
+## License
 
-先停用测试书架，只开启一种安装方式，保留原来的书架设置。
-
-V1.4.4 测试版与正式版使用相同版本号，测试版不会提示同版本升级。手动安装的测试扩展停用后，启用原来的 GitHub 版检查更新；没有 GitHub 版的用户可按上方网址安装。使用助手测试脚本时，重新导入正式 JSON。只启用一份书架。
-
-## 主要功能
-
-- 3:4 竖版角色封面，支持置顶、收藏、封面位置调整，以及按名称和标签搜索。
-- 统计栏一键导入角色卡；封面工具可更换原始角色图片；存档页可通过原生确认弹窗删除角色卡，并选择是否一并删除聊天。
-- “全部 ▾”中切换分类、新建文件夹；选中自建文件夹后可以改名或删除。删除文件夹只取消分类，角色卡与聊天存档保留。
-- “全部 ▾”中的标签视图按已有标签筛选，支持无标签视图；不改变手动分类。
-- “整理”中多选、跨页选择和批量移动；桌面可拖动卡片到分类，手机可长按进入整理。
-- 默认每页 20 张，可切换 40 张；只创建当前页卡片，按需读取存档信息。
-- 支持最近游玩、最近添加、最早添加、存档最多和名称排序。置顶角色优先显示。
-- 记住分类、收藏筛选、页码、排序和每页数量。临时搜索不会覆盖已保存的浏览位置。
-- 同一角色的存档集中查看，支持新聊天、重命名、删除和内容预览。预览读取已有消息，不调用模型。
-- 首页可切回原版；聊天中可从扩展菜单打开书架。
-
-## 在线更新与回退
-
-“版本与更新”只在你主动点击时联网检查或切换版本，不在启动时自动下载更新。
-
-切换前会保存一份书架设置备份。更新与回退不主动清空当前分类、收藏、置顶、裁切等配置，不修改角色卡或聊天正文。生成、保存中，以及下载或校验失败时停止切换。
-
-V1.4.4 的上一兼容版本为 V1.4.3。旧版本分支和发布文件保留，不用新文件覆盖。V1.4.0 原包没有版本入口，退回后如需升级，助手版重新导入新版，GitHub 版在酒馆扩展管理中切回 `main`。
-
-## 反馈
-
-遇到问题，请提供截图、酒馆或 TauriTavern 版本和安装方式；涉及外观时附上主题文件或来源，并说明是首页、卡片还是弹窗。
+[GNU AGPL-3.0](./LICENSE) — created by [Ayan Atelier](https://github.com/ayan-atelier).

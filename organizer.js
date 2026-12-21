@@ -1,4 +1,5 @@
 import { NO_TAGS, isTagScope, tagFromScope, tagScope } from './core.js';
+import { t, getActiveLang } from './i18n.js';
 
 /* Flat, display-only folders. Character files and chat metadata stay with ST. */
 export const PAGE_SIZES = [20, 40];
@@ -58,13 +59,13 @@ export function filterFolder(entities, scope, settings) {
 }
 export function saveFolder(settings, name, id = null) {
     name = String(name).trim();
-    if (!name || [...name].length > 40) throw new Error('文件夹名称请填写 1—40 个字。');
+    if (!name || [...name].length > 40) throw new Error(t('organizer.errNameLength'));
     const folders = foldersFor(settings);
-    if (folders.some(f => f.id !== id && f.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error('已经有同名文件夹了。');
+    if (folders.some(f => f.id !== id && f.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error(t('organizer.errNameDuplicate'));
     const data = organization(settings);
     if (id) {
         const folder = data.folders.find(f => f.id === id);
-        if (!folder) throw new Error('文件夹已不存在，请重新选择。');
+        if (!folder) throw new Error(t('organizer.errNotFound'));
         folder.name = name; return id;
     }
     id = `folder:${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -72,7 +73,7 @@ export function saveFolder(settings, name, id = null) {
 }
 export function moveCards(settings, keys, target, entities) {
     const data = organization(settings);
-    if (target && !foldersFor(settings).some(f => f.id === target)) throw new Error('文件夹已不存在，请重新选择。');
+    if (target && !foldersFor(settings).some(f => f.id === target)) throw new Error(t('organizer.errNotFound'));
     let moved = 0;
     for (const key of new Set(keys)) {
         const entity = entities.get(key);
@@ -112,8 +113,8 @@ export function moveFolder(settings, id, delta) {
 export function attachOrganizer({ shell, settings, save, redraw, element, button, dialog, onBatchDelete = null }) {
     const control = element('div', 'jd-folder-control');
     const menu = element('div', 'jd-folder-menu'); menu.hidden = true;
-    menu.setAttribute('role', 'group'); menu.setAttribute('aria-label', '角色文件夹');
-    const toggle = button('全部 ▾', 'jd-tab jd-folder-toggle', () => menu.hidden ? open() : close(true), '筛选文件夹，也可将角色卡拖到这里');
+    menu.setAttribute('role', 'group'); menu.setAttribute('aria-label', t('organizer.foldersAria'));
+    const toggle = button(`${t('organizer.all')} ▾`, 'jd-tab jd-folder-toggle', () => menu.hidden ? open() : close(true), t('organizer.toggleTitle'));
     toggle.setAttribute('aria-expanded', 'false');
     control.append(toggle, menu);
     shell.scope ??= 'all'; shell.selected = new Set(); shell.organizing = false;
@@ -153,9 +154,9 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
     function commitMove(keys, target) {
         try {
             const count = moveCards(settings(), keys, target, shell.entities);
-            const name = foldersFor(settings()).find(f => f.id === target)?.name || '未分类';
+            const name = foldersFor(settings()).find(f => f.id === target)?.name || t('organizer.unfiled');
             save(); shell.selected.clear(); redraw();
-            shell.notice.textContent = `已将 ${count} 张卡移至「${name}」。`;
+            shell.notice.textContent = t('organizer.movedNotice', { count, name });
         } catch (error) { shell.notice.textContent = error.message; }
     }
     function addDrop(target, folderId) {
@@ -172,9 +173,9 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
     }
     function editFolder(folder = null, after = null) {
         close();
-        const { modal, body, notice } = dialog(folder ? '重命名文件夹' : '新建文件夹');
+        const { modal, body, notice } = dialog(folder ? t('organizer.renameFolder') : t('organizer.newFolder').replace(/^[+＋]\s*/, ''));
         const input = element('input', 'jd-input'); input.type = 'text'; input.maxLength = 80; input.value = folder?.name || '';
-        input.placeholder = '文件夹名称'; input.setAttribute('aria-label', '文件夹名称');
+        input.placeholder = t('organizer.folderNamePlaceholder'); input.setAttribute('aria-label', t('organizer.folderNamePlaceholder'));
         const commit = () => {
             try {
                 const id = saveFolder(settings(), input.value, folder?.id);
@@ -182,23 +183,23 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
             } catch (error) { notice.textContent = error.message; input.focus(); }
         };
         input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); commit(); } });
-        body.append(input, button('保存文件夹', 'jd-primary-button', commit)); input.focus();
+        body.append(input, button(t('organizer.saveFolder'), 'jd-primary-button', commit)); input.focus();
     }
     function deleteFolder(folder) {
         close();
-        const { modal, body } = dialog('删除文件夹');
-        body.append(element('p', 'jd-dialog-intro', `删除「${folder.name}」后，里面的卡片会回到未分类。角色卡和聊天存档都会保留。`));
+        const { modal, body } = dialog(t('organizer.deleteFolder'));
+        body.append(element('p', 'jd-dialog-intro', t('organizer.deleteFolderConfirm', { name: folder.name })));
         const actions = element('div', 'jd-delete-actions');
-        const cancel = button('取消', 'jd-secondary-button', () => modal.close());
-        actions.append(cancel, button('删除文件夹', 'jd-primary-button', () => {
+        const cancel = button(t('common.cancel'), 'jd-secondary-button', () => modal.close());
+        actions.append(cancel, button(t('organizer.deleteFolder'), 'jd-primary-button', () => {
             removeFolder(settings(), folder.id); save(); modal.close(); redraw();
         }));
         body.append(actions); cancel.focus();
     }
     function sortFoldersDialog() {
         close();
-        const { modal, body } = dialog('排序文件夹');
-        body.append(element('p', 'jd-dialog-intro', '调整文件夹在菜单与移动列表中的显示顺序；桌面端可拖动，改动自动保存。'));
+        const { modal, body } = dialog(t('organizer.sortFolders'));
+        body.append(element('p', 'jd-dialog-intro', t('organizer.sortFoldersIntro')));
         const list = element('div', 'jd-folder-sort-list');
         list.setAttribute('role', 'list');
         let changed = false;
@@ -279,17 +280,17 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
                 grip.setAttribute('aria-hidden', 'true');
                 const meta = element('div', 'jd-folder-sort-meta');
                 const nameEl = element('span', 'jd-folder-sort-name', folder.name);
-                const countEl = element('span', 'jd-folder-sort-count', `${counts.get(folder.id) || 0} 张`);
+                const countEl = element('span', 'jd-folder-sort-count', t('organizer.folderCount', { count: counts.get(folder.id) || 0 }));
                 meta.append(nameEl, countEl);
 
                 const controls = element('div', 'jd-folder-sort-controls');
-                const topBtn = button('置顶', 'jd-folder-sort-btn jd-folder-sort-top', () => commitReorder(folder.id, 0, folder.id, 'down'), `将「${folder.name}」移到最前`);
+                const topBtn = button(t('organizer.moveTop'), 'jd-folder-sort-btn jd-folder-sort-top', () => commitReorder(folder.id, 0, folder.id, 'down'), t('organizer.moveTopTitle', { name: folder.name }));
                 topBtn.dataset.action = 'top';
                 topBtn.disabled = index === 0;
-                const upBtn = button('↑', 'jd-folder-sort-btn', () => commitReorder(folder.id, index - 1, folder.id, index - 1 === 0 ? 'down' : 'up'), `上移「${folder.name}」`);
+                const upBtn = button('↑', 'jd-folder-sort-btn', () => commitReorder(folder.id, index - 1, folder.id, index - 1 === 0 ? 'down' : 'up'), t('organizer.moveUpTitle', { name: folder.name }));
                 upBtn.dataset.action = 'up';
                 upBtn.disabled = index === 0;
-                const downBtn = button('↓', 'jd-folder-sort-btn', () => commitReorder(folder.id, index + 1, folder.id, index + 1 === folders.length - 1 ? 'up' : 'down'), `下移「${folder.name}」`);
+                const downBtn = button('↓', 'jd-folder-sort-btn', () => commitReorder(folder.id, index + 1, folder.id, index + 1 === folders.length - 1 ? 'up' : 'down'), t('organizer.moveDownTitle', { name: folder.name }));
                 downBtn.dataset.action = 'down';
                 downBtn.disabled = index === folders.length - 1;
                 controls.append(topBtn, upBtn, downBtn);
@@ -304,14 +305,14 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
         };
         renderRows();
         const footer = element('div', 'jd-delete-actions');
-        footer.append(button('完成', 'jd-primary-button', () => modal.close()));
+        footer.append(button(t('common.done'), 'jd-primary-button', () => modal.close()));
         body.append(list, footer);
         modal.addEventListener('close', () => { if (changed) redraw(); });
     }
     function renderMenu() {
         menu.replaceChildren();
         const customFolders = foldersFor(settings());
-        for (const folder of [{ id: 'all', name: '全部' }, { id: 'unfiled', name: '未分类' }, ...customFolders]) {
+        for (const folder of [{ id: 'all', name: t('organizer.all') }, { id: 'unfiled', name: t('organizer.unfiled') }, ...customFolders]) {
             const option = button(folder.name, 'jd-folder-option', () => {
                 shell.scope = folder.id; shell.page = 0; close(true); shell.draw(); shell.remember();
             });
@@ -320,10 +321,10 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
             menu.append(option);
         }
         const actions = element('div', 'jd-folder-actions');
-        actions.append(button('＋ 新建文件夹', 'jd-folder-option', () => editFolder()));
-        if (customFolders.length >= 2) actions.append(button('排序文件夹', 'jd-folder-option', () => sortFoldersDialog()));
+        actions.append(button(t('organizer.newFolder'), 'jd-folder-option', () => editFolder()));
+        if (customFolders.length >= 2) actions.append(button(t('organizer.sortFolders'), 'jd-folder-option', () => sortFoldersDialog()));
         const current = customFolders.find(f => f.id === shell.scope);
-        if (current) actions.append(button('重命名文件夹', 'jd-folder-option', () => editFolder(current)), button('删除文件夹', 'jd-folder-option', () => deleteFolder(current)));
+        if (current) actions.append(button(t('organizer.renameFolder'), 'jd-folder-option', () => editFolder(current)), button(t('organizer.deleteFolder'), 'jd-folder-option', () => deleteFolder(current)));
         menu.append(actions);
         const tagged = new Set(); let hasNoTags = false;
         for (const entity of shell.entities.values()) {
@@ -332,7 +333,7 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
             if (!tags.length) hasNoTags = true;
             for (const tag of tags) tagged.add(String(tag));
         }
-        const tagNames = [...tagged].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
+        const tagNames = [...tagged].sort((a, b) => a.localeCompare(b, getActiveLang() === 'zh' ? 'zh-CN' : 'en', { numeric: true }));
         if (tagNames.length || hasNoTags) {
             const tagSection = element('div', 'jd-tag-section');
             const tagList = element('div', 'jd-tag-list');
@@ -352,7 +353,7 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
                 }
                 if (hasNoTags) {
                     const id = tagScope(NO_TAGS);
-                    const option = button('无标签', 'jd-folder-option jd-tag-option', () => {
+                    const option = button(t('organizer.untagged'), 'jd-folder-option jd-tag-option', () => {
                         shell.scope = id; shell.page = 0; close(true); shell.draw(); shell.remember();
                     });
                     option.dataset.tag = NO_TAGS; option.setAttribute('aria-pressed', String(id === shell.scope));
@@ -360,12 +361,12 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
                     tagList.append(option);
                 }
             };
-            const tagToggle = button(tagsExpanded ? '标签筛选 ▾' : '标签筛选 ▸', 'jd-folder-option jd-tag-toggle', () => {
+            const tagToggle = button(tagsExpanded ? t('organizer.tagFilterExpanded') : t('organizer.tagFilterCollapsed'), 'jd-folder-option jd-tag-toggle', () => {
                 tagsExpanded = !tagsExpanded;
-                tagToggle.textContent = tagsExpanded ? '标签筛选 ▾' : '标签筛选 ▸';
+                tagToggle.textContent = tagsExpanded ? t('organizer.tagFilterExpanded') : t('organizer.tagFilterCollapsed');
                 tagToggle.setAttribute('aria-expanded', String(tagsExpanded));
                 syncTagList();
-            }, '按酒馆标签临时筛选，不会移动角色卡');
+            }, t('organizer.tagFilterTitle'));
             tagToggle.setAttribute('aria-expanded', String(tagsExpanded));
             syncTagList();
             tagSection.append(tagToggle, tagList);
@@ -377,35 +378,35 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
     function moveDialog() {
         const keys = [...shell.selected];
         if (!keys.length) return;
-        const { modal, body } = dialog(`移动 ${keys.length} 张卡`);
+        const { modal, body } = dialog(t('organizer.moveDialogTitle', { count: keys.length }));
         const list = element('div', 'jd-move-list');
-        for (const folder of [{ id: '', name: '未分类' }, ...foldersFor(settings())]) {
+        for (const folder of [{ id: '', name: t('organizer.unfiled') }, ...foldersFor(settings())]) {
             list.append(button(folder.name, 'jd-folder-option', () => { modal.close(); commitMove(keys, folder.id); }));
         }
-        list.append(button('＋ 新建文件夹', 'jd-folder-option', () => {
+        list.append(button(t('organizer.newFolder'), 'jd-folder-option', () => {
             modal.close(); editFolder(null, id => commitMove(keys, id));
         }));
         body.append(list);
     }
-    const organize = button('整理', 'jd-text-button jd-organize', () => {
+    const organize = button(t('organizer.organize'), 'jd-text-button jd-organize', () => {
         shell.organizing = !shell.organizing; if (!shell.organizing) shell.selected.clear(); sync();
     });
     const bar = element('div', 'jd-organizer-bar'); bar.hidden = true;
     const selectedLabel = element('span', 'jd-selected-count'); selectedLabel.setAttribute('role', 'status');
-    const selectPage = button('全选本页', 'jd-text-button', () => {
+    const selectPage = button(t('organizer.selectPage'), 'jd-text-button', () => {
         const keys = [...shell.visible.keys()].filter(key => !shell.entities.get(key)?.assistant);
         const allSelected = keys.every(key => shell.selected.has(key));
         for (const key of keys) allSelected ? shell.selected.delete(key) : shell.selected.add(key);
         sync();
     });
-    const move = button('移至…', 'jd-text-button jd-move-selected', moveDialog);
+    const move = button(t('organizer.moveTo'), 'jd-text-button jd-move-selected', moveDialog);
     const delBtn = typeof onBatchDelete === 'function'
-        ? button('删除', 'jd-text-button jd-delete-selected', () => {
+        ? button(t('organizer.deleteBtn'), 'jd-text-button jd-delete-selected', () => {
             const keys = [...shell.selected];
             if (keys.length) void onBatchDelete(keys, shell);
-        }, '批量删除已选的单人角色卡')
+        }, t('organizer.deleteBtnEmptyTitle'))
         : null;
-    const done = button('完成', 'jd-text-button', () => { shell.organizing = false; shell.selected.clear(); sync(); });
+    const done = button(t('common.done'), 'jd-text-button', () => { shell.organizing = false; shell.selected.clear(); sync(); });
     if (delBtn) bar.append(selectedLabel, selectPage, move, delBtn, done);
     else bar.append(selectedLabel, selectPage, move, done);
     function sync() {
@@ -421,15 +422,19 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
         }
         const tagScopeActive = isTagScope(shell.scope);
         const tag = tagScopeActive ? tagFromScope(shell.scope) : '';
-        const name = shell.scope === 'all' ? '全部'
-            : shell.scope === 'unfiled' ? '未分类'
-                : tagScopeActive ? (tag === NO_TAGS ? '无标签' : `#${tag || '无标签'}`)
-                    : folders.find(f => f.id === shell.scope)?.name || '全部';
-        toggle.textContent = name + ' ▾'; toggle.title = tagScopeActive ? `${name} · 仅筛选，不会移动角色卡` : name + ' · 筛选文件夹，也可拖入卡片';
-        bar.hidden = !shell.organizing; organize.textContent = shell.organizing ? '退出整理' : '整理';
+        const name = shell.scope === 'all' ? t('organizer.all')
+            : shell.scope === 'unfiled' ? t('organizer.unfiled')
+                : tagScopeActive ? (tag === NO_TAGS ? t('organizer.untagged') : `#${tag || t('organizer.untagged')}`)
+                    : folders.find(f => f.id === shell.scope)?.name || t('organizer.all');
+        menu.setAttribute('aria-label', t('organizer.foldersAria'));
+        toggle.textContent = name + ' ▾';
+        toggle.title = tagScopeActive ? t('organizer.toggleScopeTagTitle', { name }) : t('organizer.toggleScopeFolderTitle', { name });
+        bar.hidden = !shell.organizing; organize.textContent = shell.organizing ? t('organizer.exitOrganize') : t('organizer.organize');
         organize.setAttribute('aria-pressed', String(shell.organizing));
         shell.root.classList.toggle('jd-organizing', shell.organizing);
-        selectedLabel.textContent = `已选 ${shell.selected.size} 张`;
+        selectedLabel.textContent = t('organizer.selectedCount', { count: shell.selected.size });
+        move.textContent = t('organizer.moveTo');
+        done.textContent = t('common.done');
         move.disabled = !shell.selected.size;
         if (delBtn) {
             const deletableCount = [...shell.selected].filter(key => {
@@ -437,20 +442,27 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
                 return Boolean(entity && entity.kind === 'char' && !entity.assistant);
             }).length;
             delBtn.disabled = deletableCount === 0;
-            delBtn.textContent = deletableCount > 0 ? `删除 (${deletableCount})` : '删除';
+            delBtn.textContent = deletableCount > 0 ? t('organizer.deleteBtnCount', { count: deletableCount }) : t('organizer.deleteBtn');
             delBtn.title = deletableCount > 0
-                ? `批量删除已选的 ${deletableCount} 张单人角色卡`
-                : '请选择单人角色卡以批量删除（群聊暂不支持在此批量删除）';
+                ? t('organizer.deleteBtnTitle', { count: deletableCount })
+                : t('organizer.deleteBtnEmptyTitle');
         }
         const pageKeys = [...shell.visible.keys()].filter(key => !shell.entities.get(key)?.assistant);
-        selectPage.textContent = pageKeys.length && pageKeys.every(key => shell.selected.has(key)) ? '取消本页' : '全选本页';
+        selectPage.textContent = pageKeys.length && pageKeys.every(key => shell.selected.has(key)) ? t('organizer.deselectPage') : t('organizer.selectPage');
         for (const [key, item] of shell.visible) {
             const chosen = shell.selected.has(key);
             item.classList.toggle('jd-selected', chosen);
-            item.querySelector('.jd-select-card')?.setAttribute('aria-checked', String(chosen));
-            const select = item.querySelector('.jd-select-card'); if (select) select.textContent = chosen ? '✓' : '';
+            const entityName = shell.entities.get(key)?.name || '';
+            const select = item.querySelector('.jd-select-card');
+            if (select) {
+                select.setAttribute('aria-checked', String(chosen));
+                select.textContent = chosen ? '✓' : '';
+                const selectAria = t('organizer.selectCardAria', { name: entityName });
+                select.title = selectAria;
+                select.setAttribute('aria-label', selectAria);
+            }
             const main = item.querySelector('.jd-open-card');
-            if (main) main.setAttribute('aria-label', `${shell.organizing ? '选择' : '打开'}${shell.entities.get(key)?.name || ''}`);
+            if (main) main.setAttribute('aria-label', shell.organizing ? t('organizer.selectCardAria', { name: entityName }) : t('card.openAria', { name: entityName }));
         }
     }
     function select(entity) {
@@ -459,7 +471,7 @@ export function attachOrganizer({ shell, settings, save, redraw, element, button
     }
     function decorateCard(item, main, entity) {
         if (entity.assistant) return;
-        const checkbox = button('', 'jd-select-card', () => select(entity), `选择${entity.name}`);
+        const checkbox = button('', 'jd-select-card', () => select(entity), t('organizer.selectCardAria', { name: entity.name }));
         checkbox.setAttribute('role', 'checkbox'); checkbox.setAttribute('aria-checked', 'false'); item.append(checkbox);
         let timer, pointer, suppressUntil = 0;
         const cancelHold = () => { clearTimeout(timer); timer = null; holds.delete(cancelHold); };

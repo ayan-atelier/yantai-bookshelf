@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { ZH_DICT } from '../locales/zh.js';
+import { EN_DICT } from '../locales/en.js';
+import {
+    BOOKSHELF_DICTS,
+    normalizeLanguagePref,
+    resolveLanguage,
+    syncActiveLang,
+    getActiveLang,
+    interpolate,
+    t,
+} from '../i18n.js';
+import {
+    DEFAULT_APPEARANCE,
+    normalizeAppearance,
+    displayChatName,
+    entitiesFromContext,
+    filterEntities,
+    getSortOptions,
+    normalizeSort,
+} from '../core.js';
+import { saveFolder, moveCards, reorderFolder } from '../organizer.js';
+import { BOOKSHELF_VERSION, compareVersions, repositoryURL } from '../versions.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT = path.resolve(__dirname, '..');
+
+function extractPlaceholders(str) {
+    const names = new Set();
+    for (const match of String(str).matchAll(/\{([a-zA-Z0-9_]+)(?:\|[^|{}]*\|[^{}]*)?\}/g)) {
+        names.add(match[1]);
+    }
+    return [...names].sort();
+}
+
+test('manifest.json and LICENSE meet SillyTavern official store standards', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+    assert.equal(manifest.version, BOOKSHELF_VERSION);
+    assert.equal(manifest.author, 'Ayan Atelier');
+    assert.equal(manifest.display_name, 'Bookshelf — Character Gallery');
+    assert.equal(/[\u4e00-\u9fff]/.test(manifest.display_name), false, 'display_name must be English');
+    assert.equal(manifest.homePage, 'https://github.com/ayan-atelier/yantai-bookshelf');
+    assert.ok(manifest.description && manifest.description.length >= 20);
+    const license = fs.readFileSync(path.join(ROOT, 'LICENSE'), 'utf8');
+    assert.match(license, /GNU AFFERO GENERAL PUBLIC LICENSE/);
+});
+
+test('i18n dictionaries have 100% key and placeholder parity and zero stray CJK in English', () => {
+    const zhKeys = Object.keys(ZH_DICT).sort();
+    const enKeys = Object.keys(EN_DICT).sort();
+    assert.deepEqual(enKeys, zhKeys, 'EN and ZH dictionary keys must match identically');
+
+    const allowedCjkInEn = new Set(['appearance.language', 'appearance.langZh']);
+    for (const key of enKeys) {
+        assert.equal(typeof ZH_DICT[key], 'string');
+        assert.equal(typeof EN_DICT[key], 'string');
+        assert.ok(ZH_DICT[key].trim().length > 0, `ZH empty value for ${key}`);
+        assert.ok(EN_DICT[key].trim().length > 0, `EN empty value for ${key}`);
+
+        const zhVars = extractPlaceholders(ZH_DICT[key]);
+        const enVars = extractPlaceholders(EN_DICT[key]);
+        assert.deepEqual(enVars, zhVars, `Placeholder mismatch for key "${key}": zh=${zhVars} en=${enVars}`);
+
+        if (!allowedCjkInEn.has(key)) {
+            assert.equal(/[\u4e00-\u9fff]/.test(EN_DICT[key]), false, `Unexpected CJK in EN_DICT["${key}"]: ${EN_DICT[key]}`);
+        }
+    }
+    assert.equal(Object.keys(BOOKSHELF_DICTS.en).length, enKeys.length);
+});
+
+test('i18n interpolation handles plurals and language resolution correctly', () => {
+    assert.equal(interpolate('{count} {count|chat|chats}', { count: 0 }), '0 chats');
+    assert.equal(interpolate('{count} {count|chat|chats}', { count: 1 }), '1 chat');
+    assert.equal(interpolate('{count} {count|chat|chats}', { count: 5 }), '5 chats');
+    assert.equal(normalizeLanguagePref('zh-CN'), 'zh');
+    assert.equal(normalizeLanguagePref('en-US'), 'en');
+    assert.equal(normalizeLanguagePref('anything-else'), 'auto');
+    assert.equal(resolveLanguage('auto', { hostLocale: 'zh-cn', ignoreUrlOverride: true }), 'zh');
+    assert.equal(resolveLanguage('auto', { hostLocale: 'en-US', ignoreUrlOverride: true }), 'en');
+    assert.equal(resolveLanguage('auto', { hostLocale: 'ja-JP', ignoreUrlOverride: true }), 'en');
+    assert.equal(resolveLanguage('en', { hostLocale: 'zh-cn', ignoreUrlOverride: true }), 'en');
+    assert.equal(resolveLanguage('zh', { hostLocale: 'en-US', ignoreUrlOverride: true }), 'zh');
+});
+
+test('core helpers honor active language for display names, entities, and sorting', () => {
+    syncActiveLang('en', { ignoreUrlOverride: true });
+    assert.equal(getActiveLang(), 'en');
+    assert.equal(displayChatName({ key: 'char:a.png', name: 'Elena' }, { name: 'Elena - Branch #4' }, {}), 'Branch #4');
+    assert.equal(displayChatName({ key: 'char:a.png', name: 'Elena' }, { name: 'Elena - 2026-12-18@14h30m - imported' }, {}), '2026-12-18 · 14:30 · Imported');
+    assert.equal(displayChatName({ key: 'char:a.png', name: 'Elena' }, { name: '' }, {}), 'Untitled chat');
+
+    const enEntities = entitiesFromContext({
+        characters: [{ avatar: 'z.png', name: 'Zara' }, { avatar: 'a.png', name: 'Aria' }],
+        groups: [{ id: 'g1', name: '' }],
+        tags: [],
+        tagMap: {},
+    }, 'default_Assistant.png');
+    assert.equal(enEntities.find(e => e.kind === 'group')?.name, 'Group Chat');
+    assert.equal(enEntities.find(e => e.assistant)?.name, 'Assistant');
+
+    const sortedEn = filterEntities(enEntities, '', 'all', { sort: 'name', pinned: [], favorites: {} });
+    assert.deepEqual(sortedEn.filter(e => e.kind === 'char').map(e => e.name), ['Aria', 'Zara']);
+    assert.equal(getSortOptions().find(([id]) => id === 'name')?.[1], 'Name (A–Z)');
+
+    syncActiveLang('zh', { ignoreUrlOverride: true });
+    assert.equal(displayChatName({ key: 'char:a.png', name: '林知夏' }, { name: '林知夏 - Branch #4' }, {}), '分支 4');
+    const zhEntities = entitiesFromContext({ characters: [], groups: [{ id: 'g1', name: '' }], tags: [], tagMap: {} }, 'default_Assistant.png');
+    assert.equal(zhEntities.find(e => e.kind === 'group')?.name, '群聊');
+    assert.equal(zhEntities.find(e => e.assistant)?.name, '酒馆助手');
+    assert.equal(t('sort.name'), '名称排序');
+});
+
+test('normalizeAppearance, organizer errors, and versions helpers behave cleanly', () => {
+    const def = normalizeAppearance({});
+    assert.deepEqual(def, DEFAULT_APPEARANCE);
+    const custom = normalizeAppearance({ desktopCols: 5, mobileCols: 3, coverRatio: '1:1', cardRadius: 10, toolStyle: 'bare', directOpenLatest: true });
+    assert.equal(custom.desktopCols, 5);
+    assert.equal(custom.mobileCols, 3);
+    assert.equal(custom.coverRatio, '1:1');
+    assert.equal(custom.directOpenLatest, true);
+    assert.equal(normalizeSort('bogus'), 'recent');
+
+    syncActiveLang('en', { ignoreUrlOverride: true });
+    const s = {};
+    assert.throws(() => saveFolder(s, ''), /1–40 characters/);
+    const id1 = saveFolder(s, 'Fantasy');
+    const id2 = saveFolder(s, 'Sci-Fi');
+    assert.throws(() => saveFolder(s, 'fantasy'), /already exists/);
+    assert.equal(reorderFolder(s, id2, 0), true);
+    assert.equal(s.organizer.folders[0].id, id2);
+    const entities = new Map([['char:a.png', { key: 'char:a.png', assistant: false }]]);
+    assert.equal(moveCards(s, ['char:a.png'], id1, entities), 1);
+
+    assert.equal(compareVersions('1.6.0', '1.5.23'), 1);
+    assert.equal(repositoryURL('https://github.com/ayan-atelier/yantai-bookshelf.git'), 'https://github.com/ayan-atelier/yantai-bookshelf');
+});
+
+test('runtime JS modules keep single-line imports for build_helper.mjs compatibility', () => {
+    const files = ['locales/zh.js', 'locales/en.js', 'i18n.js', 'core.js', 'organizer.js', 'versions.js', 'version-ui.js', 'layout.js', 'cover-cache.js', 'index.js'];
+    for (const rel of files) {
+        const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+        const lines = src.split(/\r?\n/);
+        lines.forEach((line, idx) => {
+            if (/^import\s+/.test(line)) {
+                assert.match(line, /;\s*$/, `${rel}:${idx + 1} must be a single-line import for build_helper.mjs`);
+            }
+        });
+    }
+});

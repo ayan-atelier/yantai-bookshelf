@@ -52,6 +52,9 @@ function buildEmbedded(oldEmbedded) {
     const indexBody = transformedIndex.slice(0, indexInvoke);
     const modules = [
         '/* Presentation helpers and native chat entrypoints. No generation requests. */',
+        transform(read('locales/zh.js')),
+        transform(read('locales/en.js')),
+        transform(read('i18n.js')),
         transform(read('core.js')),
         transform(read('organizer.js')),
         transform(read('versions.js')),
@@ -82,15 +85,17 @@ function rebuildContent(oldContent, embedded) {
     return beforeModuleLine + expression + afterExpression;
 }
 
+const manifest = JSON.parse(read('manifest.json'));
+const version = manifest.version;
 const old = JSON.parse(read('releases/yantai-bookshelf-v1.4.3-helper.json'));
 const oldEmbedded = extractEmbedded(old);
 const embedded = buildEmbedded(oldEmbedded);
 const next = {
     ...old,
-    name: '砚台 · 角色书架 V1.5.23（酒馆助手版）',
-    info: `# 砚台 · 角色书架 V1.5.23\n创意与测试：阿砚 · 代码：Codex\n整理模式操作栏升级吸顶悬浮（向下翻卡整理时操作栏始终跟随在顶部，无需回顶；平时浏览不占视野）并新增「批量删除角色卡」按钮，支持二次确认清单、按需勾选同时删聊天记录与独占主世界书（自动避开共享世界书与群聊、防紫问号复活），长按卡片 0.5 秒或点「整理」即可直接进入多选整理。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
+    name: `砚台 · 角色书架 V${version}（酒馆助手版）`,
+    info: `# 砚台 · 角色书架 V${version}\n创意与测试：阿砚 · 代码：Codex\n内置完整中英双语切换（自动跟随酒馆语言，也可在书架设置/扩展抽屉随时实时切换），独立书架右上角升级细线图标「设置」入口（装有 SillyTavern 伴侣时首页继续清爽让位给伴侣设置，弹窗模式直达），英文长角色名双行自适应排版与等高卡片对齐，并优化原生深色主题边框对比度。\n导入酒馆助手全局脚本库，只启用一份书架。\n支持角色展示、轻量分类、存档管理与浏览位置记忆。\n在书架设置的“版本与更新”里手动检查、更新或退回兼容版本。\n发布仓库：https://github.com/ayan-atelier/yantai-bookshelf\n完整代码随包提供；启动时不检查或下载更新，不调用模型。\n`,
 };
 next.content = rebuildContent(old.content, embedded);
-next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', '砚台 · 角色书架 V1.5.23 · 酒馆助手版');
-write('releases/yantai-bookshelf-v1.5.23-helper.json', JSON.stringify(next, null, 2) + '\n');
-console.log(`built releases/yantai-bookshelf-v1.5.23-helper.json (${next.content.length} chars)`);
+next.content = next.content.replace('砚台 · 角色书架 V1.4.3 · 酒馆助手版', `砚台 · 角色书架 V${version} · 酒馆助手版`);
+write(`releases/yantai-bookshelf-v${version}-helper.json`, JSON.stringify(next, null, 2) + '\n');
+console.log(`built releases/yantai-bookshelf-v${version}-helper.json (${next.content.length} chars)`);

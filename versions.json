@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.5.23",
+  "latest": "1.6.0",
   "releases": [
+    {
+      "version": "1.6.0",
+      "branch": "v1.6.0",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.0-helper.json",
+      "sha256": "0106450b6596c03aa7445067a7401810e41d9b84b281af1e32ecdb1328511311",
+      "notes": "全量中英双语实时切换（自动跟随酒馆语言，支持在书架设置或扩展抽屉无刷新切换「跟随酒馆 / 简体中文 / English」，中文用户体验零回退）；独立书架右上角升级极简细线图标「设置」入口（装有 SillyTavern 伴侣时首页继续清爽让位，弹窗模式直达）；英文长角色名双行换行与同排卡片等高对齐；修复独立多封面图库在随机轮换开启时点选缩略图/调焦点乱跳及点刷新可主动轮换；存档删除图标升级为清晰线性 SVG，新增 GNU AGPL-3.0 协议与双语 README。"
+    },
     {
       "version": "1.5.23",
       "branch": "v1.5.23",

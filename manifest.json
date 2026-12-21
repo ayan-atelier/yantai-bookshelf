@@ -1,14 +1,16 @@
 {
-  "display_name": "砚台 · 角色书架",
+  "display_name": "Bookshelf — Character Gallery",
   "loading_order": 90,
   "requires": [],
   "optional": [],
   "js": "index.js",
   "css": "style.css",
-  "author": "阿砚 · Codex",
-  "version": "1.5.23",
+  "author": "Ayan Atelier",
+  "version": "1.6.0",
+  "homePage": "https://github.com/ayan-atelier/yantai-bookshelf",
   "minimum_client_version": "1.14.0",
-  "auto_update": false,
+  "auto_update": true,
+  "description": "Visual 3:4 / 1:1 character card gallery for the SillyTavern home screen with custom folders, tag filters, chat archive previews, alternate cover galleries, and multi-select organizing.",
   "hooks": {
     "enable": "onEnable",
     "disable": "onDisable"

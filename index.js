@@ -1,9 +1,10 @@
-import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTIONS, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches } from './core.js';
+import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTION_IDS, getSortLabel, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches } from './core.js';
 import { pageSize, pageWindow, filterFolder, attachOrganizer, shelfView, rememberShelfView } from './organizer.js';
-import { BOOKSHELF_VERSION, createVersionManager } from './versions.js';
+import { BOOKSHELF_VERSION, DEFAULT_REPOSITORY, createVersionManager } from './versions.js';
 import { openVersionDialog } from './version-ui.js';
 import { attachHomeLayout } from './layout.js';
 import { createCoverThumbnailCache } from './cover-cache.js';
+import { t, getActiveLang, syncActiveLang, normalizeLanguagePref, isEn } from './i18n.js';
 
 const appRoot = new URL('../../../../', import.meta.url);
 const nativeModuleURL = import.meta.url;
@@ -62,15 +63,27 @@ let onExternalGalleryUpdated = null;
 let onExternalAppearanceUpdated = null;
 let onControlRegistryUpdated = null;
 
+const SETTINGS_ICON_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.2" fill="var(--shelf-panel,#14201b)"/><circle cx="15" cy="17" r="2.2" fill="var(--shelf-panel,#14201b)"/></svg>';
+const NATIVE_HOME_ICON_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>';
+const TRASH_ICON_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>';
+
 function isStMateInstalled() {
     return Boolean(globalThis[CONTROL_KEY]?.modules?.has?.('st-mate'));
 }
+function updateSettingsButtonAppearance(btn, isHome = true) {
+    if (!btn) return;
+    const hideOnHome = Boolean(isHome && isStMateInstalled());
+    const label = t('toolbar.settings');
+    const tip = t('toolbar.settingsTitle');
+    btn.hidden = hideOnHome;
+    btn.title = tip;
+    btn.setAttribute('aria-label', `${label} — ${tip}`);
+    const labelEl = btn.querySelector('.jd-settings-label');
+    if (labelEl) labelEl.textContent = label;
+}
 function syncStandaloneSettingsButtons() {
-    const hideStandalone = isStMateInstalled();
     for (const shell of shells) {
-        if (shell.standaloneSettingsBtn) {
-            shell.standaloneSettingsBtn.hidden = hideStandalone;
-        }
+        updateSettingsButtonAppearance(shell.standaloneSettingsBtn, shell.isHome);
     }
 }
 
@@ -80,6 +93,7 @@ function settings() {
     const s = store[MODULE];
     if (typeof s.enabled !== 'boolean') s.enabled = true;
     if (typeof s.hideHomeComposer !== 'boolean') s.hideHomeComposer = true;
+    s.language = normalizeLanguagePref(s.language);
     for (const key of ['favorites', 'aliases', 'crops', 'galleries', 'avatarStamps']) if (!s[key] || typeof s[key] !== 'object' || Array.isArray(s[key])) s[key] = {};
     if (typeof s.avatarEpoch !== 'number' || !Number.isFinite(s.avatarEpoch) || s.avatarEpoch < 0) s.avatarEpoch = 0;
     if (!Array.isArray(s.pinned)) s.pinned = [];
@@ -121,7 +135,7 @@ function registerControlModule() {
     const registry = globalThis[CONTROL_KEY] || (globalThis[CONTROL_KEY] = { version: 1, modules: new Map() });
     if (!(registry.modules instanceof Map)) registry.modules = new Map();
     controlModule = {
-        id: 'yantai-bookshelf', label: '角色书架', version: BOOKSHELF_VERSION, schemaVersion: 1, namespace: MODULE,
+        id: 'yantai-bookshelf', label: t('control.label'), version: BOOKSHELF_VERSION, schemaVersion: 1, namespace: MODULE,
         inspect() {
             const value = settings();
             const favoriteCount = Object.values(value.favorites || {}).filter(Boolean).length;
@@ -129,7 +143,7 @@ function registerControlModule() {
             return {
                 installed: true, enabled: value.enabled !== false, health: 'ok',
                 sources: [{ kind: 'host-settings', namespace: MODULE, scope: 'host', portable: 'partial', readable: true, writable: true }, { kind: 'server-asset', namespace: 'characters', scope: 'server', portable: 'yes', readable: true, writable: false }],
-                checks: [{ id: 'settings', label: '书架设置', status: 'ok', detail: `收藏 ${favoriteCount} 项 · 裁切 ${cropCount} 项` }, { id: 'sync', label: '跨设备', status: 'degraded', detail: '设置依赖酒馆扩展设置，尚未启用版本化冲突提示' }],
+                checks: [{ id: 'settings', label: t('control.settingsCheck'), status: 'ok', detail: t('control.settingsDetail', { favorites: favoriteCount, crops: cropCount }) }, { id: 'sync', label: t('control.syncCheck'), status: 'degraded', detail: t('control.syncDetail') }],
             };
         },
         getAppearance() {
@@ -213,7 +227,7 @@ function report(message) {
     for (const shell of shells) shell.notice.textContent = message;
     const top = [...document.querySelectorAll('.jd-shelf-dialog[open] .jd-shelf-notice')].at(-1);
     if (top) top.textContent = message;
-    if (globalThis.toastr && message) globalThis.toastr.info(message, '砚台 · 角色书架');
+    if (globalThis.toastr && message) globalThis.toastr.info(message, t('brand.name'));
 }
 const loadWelcome = () => welcomeModule ||= import(new URL('scripts/welcome-screen.js', appRoot).href);
 const loadCore = () => coreModule ||= import(new URL('script.js', appRoot).href);
@@ -222,22 +236,22 @@ const loadWorldInfo = () => worldInfoModule ||= import(new URL('scripts/world-in
 
 async function saveConfirmedSettings() {
     const api = await loadCore(), context = ctx(), types = context.eventTypes || context.event_types;
-    if (!api.saveSettings || !types.SETTINGS_UPDATED) throw new Error('当前酒馆无法确认设置已保存，请先更新酒馆。');
+    if (!api.saveSettings || !types.SETTINGS_UPDATED) throw new Error(t('err.settingsSaveUnsupported'));
     let acknowledged = false;
     const confirmed = () => { acknowledged = true; };
     context.eventSource.on(types.SETTINGS_UPDATED, confirmed);
     try {
         await api.saveSettings();
-        if (!acknowledged) throw new Error('书架设置尚未保存成功，已停止操作。请检查酒馆连接。');
+        if (!acknowledged) throw new Error(t('err.settingsSaveUnconfirmed'));
     } finally {
         context.eventSource.removeListener ? context.eventSource.removeListener(types.SETTINGS_UPDATED, confirmed) : context.eventSource.off(types.SETTINGS_UPDATED, confirmed);
     }
 }
 async function prepareVersionChange() {
     const [api, groups] = await Promise.all([loadCore(), loadGroups()]);
-    if (opening || api.is_send_press || api.isChatSaving || groups.is_group_generating) throw new Error('酒馆正在生成、打开或保存聊天，请结束后再切换版本。');
+    if (opening || api.is_send_press || api.isChatSaving || groups.is_group_generating) throw new Error(t('err.versionBusyHost'));
     if (hasSelection() && ctx().chat?.length) {
-        if (!ctx().saveChat) throw new Error('请先返回酒馆首页，再切换版本。');
+        if (!ctx().saveChat) throw new Error(t('err.versionReturnHome'));
         await ctx().saveChat();
     }
 }
@@ -272,10 +286,10 @@ async function request(path, body) {
     const timeout = setTimeout(() => controller.abort(), 30000);
     try {
         const response = await fetch(url(path), { method: 'POST', headers: ctx().getRequestHeaders(), body: JSON.stringify(body), signal: controller.signal, cache: 'no-store' });
-        if (!response.ok) throw new Error(`读取失败（HTTP ${response.status}）`);
+        if (!response.ok) throw new Error(t('err.httpRead', { status: response.status }));
         return await response.json();
     } catch (error) {
-        if (error.name === 'AbortError') throw new Error('读取存档超时，可以稍后重试');
+        if (error.name === 'AbortError') throw new Error(t('err.readTimeout'));
         throw error;
     } finally { clearTimeout(timeout); requests.delete(controller); }
 }
@@ -284,11 +298,11 @@ async function readFiles(entity) {
     if (entity.kind === 'assistant') return [];
     if (entity.kind === 'group') {
         const group = groupFor(entity);
-        if (!group) throw new Error('这个群聊已不在角色列表中，请刷新书架');
+        if (!group) throw new Error(t('err.groupMissing'));
         return [...new Set(group.chats || [])].map(name => ({ name: fileStem(name), date: 0, messages: null }));
     }
     const character = charFor(entity);
-    if (!character) throw new Error('这张角色卡已被移动或改名，请刷新书架');
+    if (!character) throw new Error(t('err.charMoved'));
     let data;
     try {
         data = await request('api/characters/chats', { avatar_url: entity.id, simple: true });
@@ -323,10 +337,10 @@ async function readDetails(entity, files) {
 async function readDeletionFiles(entity) {
     if (entity.kind !== 'group') return readFiles(entity);
     const groups = await request('api/groups/all', {});
-    if (!Array.isArray(groups)) throw new Error('群聊列表暂未读取');
+    if (!Array.isArray(groups)) throw new Error(t('err.groupListUnread'));
     const remote = groups.find(g => String(g.id) === String(entity.id));
     const local = groupFor(entity);
-    if (!remote || !local || !Array.isArray(remote.chats)) throw new Error('群聊已不存在，请刷新书架');
+    if (!remote || !local || !Array.isArray(remote.chats)) throw new Error(t('err.groupGone'));
     local.chats = [...remote.chats]; local.chat_id = remote.chat_id;
     return [...new Set(remote.chats)].map(name => ({ name: fileStem(name), date: 0, messages: null }));
 }
@@ -418,13 +432,20 @@ function loadCount(entity, force = false) {
 
 function dateLabel(value, relative = true) {
     const time = timestamp(value);
-    if (!time) return '尚未游玩';
+    if (!time) return t('date.never');
     const date = new Date(time);
     const delta = Date.now() - time;
     if (relative && delta >= 0 && delta < 86400000) {
-        if (delta < 60000) return '刚刚玩过';
-        if (delta < 3600000) return `${Math.floor(delta / 60000)} 分钟前`;
-        return `${Math.floor(delta / 3600000)} 小时前`;
+        if (delta < 60000) return t('date.justNow');
+        if (delta < 3600000) return t('date.minutesAgo', { n: Math.floor(delta / 60000) });
+        return t('date.hoursAgo', { n: Math.floor(delta / 3600000) });
+    }
+    if (isEn()) {
+        const sameYear = date.getFullYear() === new Date().getFullYear();
+        const opts = relative
+            ? (sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
+            : { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false };
+        return new Intl.DateTimeFormat('en-US', opts).format(date);
     }
     return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', ...(relative ? {} : { hour: '2-digit', minute: '2-digit' }) }).format(date);
 }
@@ -499,7 +520,7 @@ function resolveEntityCoverChoice(entity) {
 
 function cover(entity, className = 'jd-cover') {
     const box = element('div', className);
-    const fallback = element('span', 'jd-cover-letter', entity.assistant ? 'ST' : [...entity.name][0] || '书');
+    const fallback = element('span', 'jd-cover-letter', entity.assistant ? 'ST' : [...entity.name][0] || t('brand.coverFallback'));
     fallback.setAttribute('aria-hidden', 'true'); box.append(fallback);
     const chosen = resolveEntityCoverChoice(entity);
     if (chosen?.src) {
@@ -522,10 +543,11 @@ function cover(entity, className = 'jd-cover') {
 
 function dialog(title, wide = false) {
     const modal = element('dialog', `jd-shelf-dialog${wide ? ' jd-shelf-wide' : ''}`);
+    modal.dataset.jdLang = getActiveLang();
     const head = element('header', 'jd-dialog-head');
     const heading = element('h2', '', title); heading.id = `jd-heading-${++dialogId}`;
     modal.setAttribute('aria-labelledby', heading.id);
-    const close = button('×', 'jd-icon-button', () => modal.close(), '关闭');
+    const close = button('×', 'jd-icon-button', () => modal.close(), t('common.close'));
     head.append(heading, close);
     const body = element('div', 'jd-dialog-body');
     const notice = element('p', 'jd-shelf-notice'); notice.setAttribute('role', 'status');
@@ -538,7 +560,7 @@ function dialog(title, wide = false) {
         if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) modal.close();
     });
     modal.showModal();
-    return { modal, body, notice };
+    return { modal, body, notice, heading, close };
 }
 
 function setBusy(value) {
@@ -552,7 +574,7 @@ async function safeAction(action) {
     document.querySelectorAll('.jd-shelf-dialog .jd-shelf-notice').forEach(el => { el.textContent = ''; });
     setBusy(true);
     try { await action(); }
-    catch (error) { console.warn('[砚台书架]', error); report(error.message || '暂时未能打开，请重试或使用原生入口'); }
+    catch (error) { console.warn('[Bookshelf]', error); report(error.message || t('err.openFallback')); }
     finally { setBusy(false); }
 }
 
@@ -591,7 +613,7 @@ async function newChat(entity) {
             : '';
         files = activeChat ? [{ name: activeChat }] : [];
     }
-    if (!enabledRuntime || revision !== cardsRevision) throw new Error('聊天或角色列表已经变化，请重新选择。');
+    if (!enabledRuntime || revision !== cardsRevision) throw new Error(t('err.listChanged'));
     // Selecting a genuinely never-played character already creates its first greeting.
     // Reuse that fresh story when listing confirmed 0 archives (or fallback listing with 0 metadata history)
     // and the opened chat has no prior conversation.
@@ -620,9 +642,9 @@ function updateCounts(key, count) {
         const item = shell.visible.get(key);
         if (!item) continue;
         const badge = item.querySelector('.jd-save-count');
-        if (badge) badge.textContent = count === null ? '查看存档' : count ? `${count} 个存档` : '开始新故事';
+        if (badge) badge.textContent = count === null ? t('card.viewChats') : count ? t('card.chatCount', { count }) : t('card.startNew');
         const action = item.querySelector('.jd-card-action');
-        if (action) action.textContent = settings().appearance.directOpenLatest ? '续聊 ↗' : '查看存档 ↗';
+        if (action) action.textContent = settings().appearance.directOpenLatest ? t('card.actionContinue') : t('card.actionChats');
     }
 }
 
@@ -720,10 +742,10 @@ function showArchives(entity, cached) {
     const revision = cardsRevision;
     const current = () => enabledRuntime && revision === cardsRevision && modal.isConnected && modal.open;
     const top = element('div', 'jd-archive-toolbar');
-    const sub = element('p', 'jd-dialog-intro', '正在读取存档…');
-    const add = button('＋ 新聊天', 'jd-text-button jd-new-chat', () => {
+    const sub = element('p', 'jd-dialog-intro', t('archive.loading'));
+    const add = button(t('archive.newChat'), 'jd-text-button jd-new-chat', () => {
         safeAction(() => newChat(entity));
-    }, `为${entity.name}新建聊天`);
+    }, t('archive.newChatTitle', { name: entity.name }));
     add.disabled = opening;
     top.append(sub, add);
     const list = element('div', 'jd-save-list'); body.append(top, list);
@@ -732,9 +754,9 @@ function showArchives(entity, cached) {
     const draw = () => {
         const activeName = document.activeElement?.closest('.jd-save-row')?.dataset.filename;
         list.replaceChildren();
-        sub.textContent = rows === null ? '正在读取存档…' : `${rows.length} 个存档 · 最近游玩的排在前面`;
-        if (rows === null) { list.append(element('p', 'jd-loading', '正在读取存档列表，可以随时关闭。')); return; }
-        if (!rows.length) list.append(element('p', 'jd-empty', '还没有存档，点「＋ 新聊天」开始。'));
+        sub.textContent = rows === null ? t('archive.loading') : t('archive.countSub', { count: rows.length });
+        if (rows === null) { list.append(element('p', 'jd-loading', t('archive.loadingDetail'))); return; }
+        if (!rows.length) list.append(element('p', 'jd-empty', t('archive.empty')));
         for (const row of rows) {
             const item = element('div', 'jd-save-row'); item.dataset.filename = row.name;
             const main = button('', 'jd-open-chat', () => {
@@ -748,16 +770,15 @@ function showArchives(entity, cached) {
             });
             main.title = row.name; main.disabled = opening;
             const title = element('strong', '', displayChatName(entity, row, settings().aliases));
-            const detail = element('small', '', [row.date ? dateLabel(row.date, false) : timestamp(row.name) ? dateLabel(timestamp(row.name), false) : '日期未知', row.messages == null ? '' : `${row.messages} 条消息`, row.size || ''].filter(Boolean).join(' · '));
-            const previewText = row.preview || (detailsState === 'loading' ? '正在读取聊天片段…' : row.preview === '' ? '该条消息暂无可显示的正文。' : '聊天片段暂未读取，可直接打开存档。');
+            const detail = element('small', '', [row.date ? dateLabel(row.date, false) : timestamp(row.name) ? dateLabel(timestamp(row.name), false) : t('date.unknown'), row.messages == null ? '' : t('archive.messagesCount', { count: row.messages }), row.size || ''].filter(Boolean).join(' · '));
+            const previewText = row.preview || (detailsState === 'loading' ? t('archive.previewLoading') : row.preview === '' ? t('archive.previewBlank') : t('archive.previewUnavailable'));
             const preview = element('span', `jd-save-preview${row.preview ? '' : ' jd-preview-empty'}`, previewText);
             if (row.preview) preview.title = row.preview;
             main.append(title, detail, preview);
             const tools = element('div', 'jd-save-tools');
-            const edit = button('✎', 'jd-icon-button jd-edit-alias', () => editAlias(entity, row, draw), '修改显示名');
-            const remove = button('', 'jd-icon-button jd-delete-chat', () => confirmDelete(entity, row, modal, current), '删除这份存档');
-            const icon = element('i', 'fa-solid fa-trash-can'); icon.setAttribute('aria-hidden', 'true');
-            remove.append(icon); edit.disabled = remove.disabled = opening;
+            const edit = button('✎', 'jd-icon-button jd-edit-alias', () => editAlias(entity, row, draw), t('archive.editAliasTitle'));
+            const remove = button('', 'jd-icon-button jd-delete-chat', () => confirmDelete(entity, row, modal, current), t('archive.deleteChatTitle'));
+            remove.innerHTML = TRASH_ICON_SVG; edit.disabled = remove.disabled = opening;
             tools.append(edit, remove); item.append(main, tools); list.append(item);
             if (activeName === row.name) main.focus({ preventScroll: true });
         }
@@ -774,23 +795,23 @@ function showArchives(entity, cached) {
             getDetails(entity, files).then(details => {
                 if (current() && id === requestId) { rows = details; detailsState = 'ready'; draw(); }
             }).catch(() => {
-                if (current() && id === requestId) { detailsState = 'error'; draw(); notice.textContent = '聊天片段暂未读取，仍可直接打开存档，或点「刷新列表」重试。'; }
+                if (current() && id === requestId) { detailsState = 'error'; draw(); notice.textContent = t('archive.previewError'); }
             });
         } catch (error) {
             if (current() && id === requestId) {
-                sub.textContent = rows === null ? '存档列表暂未读取' : sub.textContent;
+                sub.textContent = rows === null ? t('archive.listFailedSub') : sub.textContent;
                 if (rows === null) {
-                    list.replaceChildren(button('直接打开当前聊天 ↗', 'jd-primary-button jd-open-native', () => {
+                    list.replaceChildren(button(t('archive.openCurrentDirect'), 'jd-primary-button jd-open-native', () => {
                         safeAction(() => openNative(entity));
                     }));
                 }
-                notice.textContent = `${error.message || '读取失败'}，可直接打开当前聊天或点「刷新列表」重试。`;
+                notice.textContent = t('archive.loadErrorNotice', { error: error.message || t('common.failed') });
             }
         }
     };
     const foot = element('div', 'jd-dialog-footer');
-    foot.append(button('刷新列表', 'jd-text-button', () => { detailCache.clear(); load(true); }));
-    foot.append(button('在原生界面管理存档', 'jd-text-button jd-open-native', () => {
+    foot.append(button(t('archive.refreshList'), 'jd-text-button', () => { detailCache.clear(); load(true); }));
+    foot.append(button(t('archive.manageNative'), 'jd-text-button jd-open-native', () => {
         safeAction(async () => {
             await openNative(entity);
             const api = await loadCore();
@@ -798,35 +819,34 @@ function showArchives(entity, cached) {
         });
     }));
     if (entity.kind === 'char') {
-        const remove = button('', 'jd-icon-button jd-delete-character', () => deleteCharacterFromShelf(entity, modal, openedHomeAnchor), `删除角色卡「${entity.name}」`);
-        const icon = element('i', 'fa-solid fa-trash-can'); icon.setAttribute('aria-hidden', 'true');
-        remove.append(icon); remove.disabled = opening; foot.append(remove);
+        const remove = button('', 'jd-icon-button jd-delete-character', () => deleteCharacterFromShelf(entity, modal, openedHomeAnchor), t('archive.deleteCharTitle', { name: entity.name }));
+        remove.innerHTML = TRASH_ICON_SVG; remove.disabled = opening; foot.append(remove);
     }
     body.append(foot); draw(); void load();
 }
 
 function confirmDelete(entity, row, archive, current) {
     if (opening || !current()) return;
-    const { modal, body, notice } = dialog('删除这份存档？');
+    const { modal, body, notice } = dialog(t('deleteChat.title'));
     modal.classList.add('jd-delete-dialog');
     const name = displayChatName(entity, row, settings().aliases);
     const label = element('strong', 'jd-delete-name', name);
-    const info = element('p', 'jd-dialog-intro', [entity.name, row.date ? dateLabel(row.date, false) : '', row.messages == null ? '' : `${row.messages} 条消息`].filter(Boolean).join(' · '));
+    const info = element('p', 'jd-dialog-intro', [entity.name, row.date ? dateLabel(row.date, false) : '', row.messages == null ? '' : t('archive.messagesCount', { count: row.messages })].filter(Boolean).join(' · '));
     body.append(label, info);
-    if (name !== row.name) body.append(element('p', 'jd-delete-file', `原文件名：${row.name}`));
-    body.append(element('p', 'jd-dialog-intro', '删除后无法在书架恢复。角色卡和其他存档会保留。'));
+    if (name !== row.name) body.append(element('p', 'jd-delete-file', t('deleteChat.originalFile', { name: row.name })));
+    body.append(element('p', 'jd-dialog-intro', t('deleteChat.warning')));
     const wasActive = selectedEntityMatches(ctx(), entity) && fileStem(ctx().getCurrentChatId()) === row.name;
-    if (wasActive) body.append(element('p', 'jd-dialog-intro', '这是正在打开的存档，确认后会先退出当前聊天。'));
+    if (wasActive) body.append(element('p', 'jd-dialog-intro', t('deleteChat.activeWarning')));
     const location = () => JSON.stringify([ctx().groupId ?? null, ctx().characters?.[ctx().characterId]?.avatar ?? null, ctx().getCurrentChatId() ?? null]);
     const originalLocation = location();
     let pending = false;
-    const cancel = button('取消', 'jd-secondary-button', () => modal.close());
-    const commit = button('删除存档', 'jd-primary-button jd-delete-confirm', async () => {
+    const cancel = button(t('common.cancel'), 'jd-secondary-button', () => modal.close());
+    const commit = button(t('deleteChat.confirm'), 'jd-primary-button jd-delete-confirm', async () => {
         if (pending || opening) return;
         pending = true; setBusy(true); notice.textContent = '';
         cancel.disabled = commit.disabled = true;
         const close = modal.querySelector('.jd-dialog-head button'); close.disabled = true;
-        commit.textContent = '正在删除…';
+        commit.textContent = t('deleteChat.deleting');
         try {
             const result = await deleteNativeChat({ context: ctx, entity, filename: row.name, api: await loadCore(), groups: await loadGroups(), listFiles: readDeletionFiles, isCurrent: () => current() && modal.open, isEnabled: () => enabledRuntime });
             const s = settings(); delete s.aliases[aliasKey(entity.key, row.name)]; save();
@@ -842,10 +862,10 @@ function confirmDelete(entity, row, archive, current) {
                     const updated = [...document.querySelectorAll('.jd-archives-dialog[open]')].find(d => d.dataset.entity === entity.key);
                     if (updated) updated.scrollTop = scrollTop;
                 }
-                globalThis.toastr?.success('已删除这份存档。', '砚台 · 角色书架');
+                globalThis.toastr?.success(t('deleteChat.deletedToast'), t('brand.name'));
             }
         } catch (error) {
-            const message = error.message || '删除未完成，请刷新列表检查';
+            const message = error.message || t('deleteChat.failedFallback');
             if (enabledRuntime) {
                 if (!modal.isConnected && wasActive && !hasSelection()) {
                     const next = entityForKey(entity.key); if (next) showArchives(next);
@@ -853,7 +873,7 @@ function confirmDelete(entity, row, archive, current) {
                 report(message);
             }
         } finally {
-            pending = false; setBusy(false); cancel.disabled = commit.disabled = close.disabled = false; commit.textContent = '删除存档';
+            pending = false; setBusy(false); cancel.disabled = commit.disabled = close.disabled = false; commit.textContent = t('deleteChat.confirm');
         }
     });
     modal.addEventListener('cancel', event => { if (pending) event.preventDefault(); });
@@ -1009,11 +1029,11 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
             loadWorldInfo(),
         ]);
     } catch {
-        report('当前酒馆没有找到原生角色删除弹窗，请从酒馆角色管理中删除。');
+        report(t('deleteChar.noNativePopup'));
         return;
     }
     if (!popupModule.Popup?.show?.confirm) {
-        report('当前酒馆没有找到原生角色删除弹窗，请从酒馆角色管理中删除。');
+        report(t('deleteChar.noNativePopup'));
         return;
     }
     const c = ctx();
@@ -1021,17 +1041,16 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
     const baseConfirmHtml = await templateModule.renderTemplateAsync('deleteConfirm');
     let confirmHtml = baseConfirmHtml;
     if (worldDiag.exists) {
-        const safeWorldLabel = escapeHtmlText(worldDiag.worldName);
         if (worldDiag.exclusive) {
-            confirmHtml += `<label for="jd_del_world_checkbox" class="checkbox_label justifyCenter" style="margin-top:8px;"><input type="checkbox" id="jd_del_world_checkbox" /><small>同时删除该卡专属主世界书《${safeWorldLabel}》</small></label>`;
+            confirmHtml += `<label for="jd_del_world_checkbox" class="checkbox_label justifyCenter" style="margin-top:8px;"><input type="checkbox" id="jd_del_world_checkbox" /><small>${escapeHtmlText(t('deleteChar.exclusiveWorldCheck', { world: worldDiag.worldName }))}</small></label>`;
         } else {
-            confirmHtml += `<div style="margin-top:8px;font-size:12px;opacity:0.75;text-align:center;">主世界书《${safeWorldLabel}》仍被其他角色或全局使用，本次保留不删</div>`;
+            confirmHtml += `<div style="margin-top:8px;font-size:12px;opacity:0.75;text-align:center;">${escapeHtmlText(t('deleteChar.sharedWorldNote', { world: worldDiag.worldName }))}</div>`;
         }
     }
 
     let deleteChats = false;
     let deleteWorld = false;
-    const confirmed = await popupModule.Popup.show.confirm('删除角色？', confirmHtml, {
+    const confirmed = await popupModule.Popup.show.confirm(t('deleteChar.title'), confirmHtml, {
         onClose: () => {
             deleteChats = !!document.querySelector('#del_char_checkbox')?.checked;
             deleteWorld = !!document.querySelector('#jd_del_world_checkbox')?.checked;
@@ -1052,6 +1071,8 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
     const cleanupLocalBookshelfRefs = () => {
         const s = settings();
         delete s.favorites[entity.key];
+        delete s.crops[entity.key];
+        delete s.galleries[entity.key];
         s.pinned = s.pinned.filter(k => k !== entity.key);
         if (s.organizer?.assignments && typeof s.organizer.assignments === 'object') {
             delete s.organizer.assignments[entity.key];
@@ -1078,7 +1099,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
                 body: JSON.stringify({ avatar_url: entity.id, delete_chats: deleteChats }),
                 cache: 'no-store',
             });
-            if (!response.ok) throw new Error(`角色卡删除失败（HTTP ${response.status}）`);
+            if (!response.ok) throw new Error(t('deleteChar.httpError', { status: response.status }));
             clearStaleHostCharacterFormAfterDelete(
                 entity.id,
                 worldDiag.worldName || deletedCharSnapshot?.data?.extensions?.world || '',
@@ -1121,13 +1142,13 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
             }
             reconcileHome();
             globalThis.toastr?.success(
-                worldDeleted ? `已删除角色卡与专属世界书「${worldDiag.worldName}」。` : '已删除角色卡。',
-                '砚台 · 角色书架',
+                worldDeleted ? t('deleteChar.deletedWithWorld', { world: worldDiag.worldName }) : t('deleteChar.deleted'),
+                t('brand.name'),
             );
         } catch (error) {
             pendingHomeScrollAnchor = null;
             reconcileHome();
-            report(error.message || '角色卡删除失败，请刷新后重试。');
+            report(error.message || t('deleteChar.failedFallback'));
         } finally {
             setBusy(false);
         }
@@ -1135,7 +1156,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
     }
 
     if (typeof api.deleteCharacter !== 'function') {
-        report('当前酒馆没有找到原生角色删除接口，请从酒馆角色管理中删除。');
+        report(t('deleteChar.noNativeApi'));
         return;
     }
     if (wasOnHomeShelf) preservingHomeDelete = true;
@@ -1143,7 +1164,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
     setBusy(true);
     try {
         const deleted = await api.deleteCharacter(entity.id, { deleteChats });
-        if (!deleted) throw new Error('角色卡未删除，可能有正在保存的聊天。');
+        if (!deleted) throw new Error(t('deleteChar.busyError'));
         clearStaleHostCharacterFormAfterDelete(entity.id, worldDiag.worldName || '');
         let worldDeleted = false;
         if (deleteWorld && worldDiag.exclusive && worldDiag.worldName) {
@@ -1175,14 +1196,14 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
             }, delay);
         }
         globalThis.toastr?.success(
-            worldDeleted ? `已删除角色卡与专属世界书「${worldDiag.worldName}」。` : '已删除角色卡。',
-            '砚台 · 角色书架',
+            worldDeleted ? t('deleteChar.deletedWithWorld', { world: worldDiag.worldName }) : t('deleteChar.deleted'),
+            t('brand.name'),
         );
     } catch (error) {
         preservingHomeDelete = false;
         pendingHomeScrollAnchor = null;
         reconcileHome();
-        report(error.message || '角色卡删除失败，请刷新后重试。');
+        report(error.message || t('deleteChar.failedFallback'));
     } finally {
         preservingHomeDelete = false;
         setBusy(false);
@@ -1268,7 +1289,7 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
     const charTargets = entities.filter(entity => entity.kind === 'char' && !entity.assistant);
     const skippedGroups = entities.filter(entity => entity.kind === 'group');
     if (!charTargets.length) {
-        if (shell?.notice) shell.notice.textContent = '当前仅支持批量删除单人角色卡（群聊请前往酒馆群聊面板删除）。';
+        if (shell?.notice) shell.notice.textContent = t('batchDelete.charsOnlyNotice');
         return;
     }
 
@@ -1277,16 +1298,16 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
     try {
         [api, wiMod] = await Promise.all([loadCore(), loadWorldInfo().catch(() => null)]);
     } catch {
-        report('当前酒馆接口暂不可用，请刷新后重试。');
+        report(t('batchDelete.apiUnavailable'));
         return;
     }
 
     const c = ctx();
     const { exclusiveBooks, sharedBooks } = await inspectExclusiveWorldBooksForBatch(charTargets, c, api, wiMod);
 
-    const { modal, body, notice } = dialog(`批量删除 ${charTargets.length} 张角色卡`);
+    const { modal, body, notice } = dialog(t('batchDelete.title', { count: charTargets.length }));
     modal.classList.add('jd-delete-dialog');
-    body.append(element('p', 'jd-dialog-intro', '删除后无法撤销，请确认不再需要以下角色卡：'));
+    body.append(element('p', 'jd-dialog-intro', t('batchDelete.intro', { count: charTargets.length })));
 
     const previewWrap = element('div', 'jd-batch-delete-list');
     const maxPreview = 8;
@@ -1294,19 +1315,19 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
         previewWrap.append(element('span', 'jd-batch-delete-chip', entity.name || entity.id));
     }
     if (charTargets.length > maxPreview) {
-        previewWrap.append(element('span', 'jd-batch-delete-chip jd-batch-delete-more', `+ 其余 ${charTargets.length - maxPreview} 张`));
+        previewWrap.append(element('span', 'jd-batch-delete-chip jd-batch-delete-more', t('batchDelete.moreChip', { count: charTargets.length - maxPreview })));
     }
     body.append(previewWrap);
 
     if (skippedGroups.length > 0) {
-        body.append(element('p', 'jd-batch-delete-note', `已自动跳过 ${skippedGroups.length} 个群聊（本次仅删除单人角色卡）。`));
+        body.append(element('p', 'jd-batch-delete-note', t('batchDelete.skippedGroups', { count: skippedGroups.length })));
     }
 
     const chatsCheckWrap = element('label', 'jd-batch-delete-check');
     const chatsCheck = element('input', '');
     chatsCheck.type = 'checkbox';
     chatsCheck.id = 'jd-batch-del-chats';
-    chatsCheckWrap.append(chatsCheck, element('span', '', '同时删除这些角色卡的聊天记录'));
+    chatsCheckWrap.append(chatsCheck, element('span', '', t('batchDelete.deleteChats')));
     body.append(chatsCheckWrap);
 
     let worldsCheck = null;
@@ -1315,18 +1336,20 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
         worldsCheck = element('input', '');
         worldsCheck.type = 'checkbox';
         worldsCheck.id = 'jd-batch-del-worlds';
-        const previewBooks = exclusiveBooks.slice(0, 3).map(n => `《${n}》`).join('、');
-        const suffix = exclusiveBooks.length > 3 ? ` 等 ${exclusiveBooks.length} 本` : `（共 ${exclusiveBooks.length} 本）`;
-        worldWrap.append(worldsCheck, element('span', '', `同时删除专属主世界书 ${previewBooks}${suffix}`));
+        const previewBooks = exclusiveBooks.slice(0, 3).map(n => t('batchDelete.bookQuote', { name: n })).join(t('batchDelete.listSep'));
+        const worldText = exclusiveBooks.length > 3
+            ? t('batchDelete.deleteWorldsMore', { books: previewBooks, count: exclusiveBooks.length })
+            : t('batchDelete.deleteWorlds', { books: previewBooks, count: exclusiveBooks.length });
+        worldWrap.append(worldsCheck, element('span', '', worldText));
         body.append(worldWrap);
     }
     if (sharedBooks.length > 0) {
-        body.append(element('p', 'jd-batch-delete-note', `另有 ${sharedBooks.length} 本主世界书仍被其他角色或全局使用，本次保留不删。`));
+        body.append(element('p', 'jd-batch-delete-note', t('batchDelete.sharedWorldsNote', { count: sharedBooks.length })));
     }
 
     let running = false;
-    const cancel = button('取消', 'jd-secondary-button', () => { if (!running) modal.close(); });
-    const commit = button(`确认删除 (${charTargets.length})`, 'jd-primary-button jd-delete-confirm', async () => {
+    const cancel = button(t('common.cancel'), 'jd-secondary-button', () => { if (!running) modal.close(); });
+    const commit = button(t('batchDelete.confirmBtn', { count: charTargets.length }), 'jd-primary-button jd-delete-confirm', async () => {
         if (running) return;
         running = true;
         cancel.disabled = true;
@@ -1353,7 +1376,7 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
             const s = settings();
             for (let i = 0; i < charTargets.length; i++) {
                 const entity = charTargets[i];
-                commit.textContent = `正在删除 (${i + 1}/${charTargets.length})…`;
+                commit.textContent = t('batchDelete.progress', { current: i + 1, total: charTargets.length });
                 try {
                     const isActiveCard = activeEntityKeyFromContext() === entity.key;
                     const deletedChid = Array.isArray(c.characters)
@@ -1365,7 +1388,7 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
                     if (isActiveCard && typeof api.deleteCharacter === 'function') {
                         if (wasOnHomeShelf) preservingHomeDelete = true;
                         const ok = await api.deleteCharacter(entity.id, { deleteChats });
-                        if (!ok) throw new Error('当前角色卡正忙，未能删除');
+                        if (!ok) throw new Error(t('batchDelete.busyActive'));
                         deletedActiveCard = true;
                         clearStaleHostCharacterFormAfterDelete(entity.id, cardWorldName);
                     } else {
@@ -1395,6 +1418,8 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
                     }
 
                     delete s.favorites[entity.key];
+                    delete s.crops[entity.key];
+                    delete s.galleries[entity.key];
                     s.pinned = s.pinned.filter(k => k !== entity.key);
                     if (s.organizer?.assignments && typeof s.organizer.assignments === 'object') {
                         delete s.organizer.assignments[entity.key];
@@ -1402,7 +1427,7 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
                     shell?.selected?.delete?.(entity.key);
                     succeeded.push(entity);
                 } catch (err) {
-                    failed.push(`${entity.name || entity.id}（${err?.message || '失败'}）`);
+                    failed.push(t('batchDelete.errItem', { name: entity.name || entity.id, reason: err?.message || t('common.failed') }));
                 }
             }
 
@@ -1455,27 +1480,27 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
             if (succeeded.length > 0) {
                 summaryParts.push(
                     deletedWorldsCount > 0
-                        ? `已批量删除 ${succeeded.length} 张角色卡与 ${deletedWorldsCount} 本专属世界书`
-                        : `已批量删除 ${succeeded.length} 张角色卡`,
+                        ? t('batchDelete.doneWithWorlds', { chars: succeeded.length, worlds: deletedWorldsCount })
+                        : t('batchDelete.doneChars', { chars: succeeded.length }),
                 );
             }
             if (failed.length > 0) {
-                summaryParts.push(`${failed.length} 张未删除：${failed.slice(0, 3).join('、')}`);
+                summaryParts.push(t('batchDelete.failedPart', { count: failed.length, items: failed.slice(0, 3).join(t('batchDelete.listSep')) }));
             }
-            const summaryText = summaryParts.join('；') || '未删除任何角色卡。';
+            const summaryText = summaryParts.join(t('batchDelete.summarySep')) || t('batchDelete.noneDeleted');
             if (shell?.notice) shell.notice.textContent = summaryText;
             if (succeeded.length > 0 && failed.length === 0) {
-                globalThis.toastr?.success(summaryText, '砚台 · 角色书架');
+                globalThis.toastr?.success(summaryText, t('brand.name'));
             } else if (failed.length > 0) {
-                globalThis.toastr?.warning(summaryText, '砚台 · 角色书架');
+                globalThis.toastr?.warning(summaryText, t('brand.name'));
             }
         } catch (error) {
             preservingHomeDelete = false;
             pendingHomeScrollAnchor = null;
-            notice.textContent = error?.message || '批量删除失败，请刷新后重试。';
+            notice.textContent = error?.message || t('batchDelete.failedFallback');
             cancel.disabled = false;
             commit.disabled = false;
-            commit.textContent = `确认删除 (${charTargets.length})`;
+            commit.textContent = t('batchDelete.confirmBtn', { count: charTargets.length });
             running = false;
         } finally {
             setBusy(false);
@@ -1489,57 +1514,57 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
 }
 
 function editAlias(entity, row, refresh) {
-    const { modal, body } = dialog('存档显示名');
+    const { modal, body } = dialog(t('alias.title'));
     const input = element('input', 'jd-input'); input.type = 'text'; input.maxLength = 90;
     input.value = settings().aliases[aliasKey(entity.key, row.name)] || '';
-    input.placeholder = displayChatName(entity, row, {}); input.setAttribute('aria-label', '存档显示名');
-    const help = element('p', 'jd-dialog-intro', '给这一段故事取个容易认的名字。留空可恢复原名。');
+    input.placeholder = displayChatName(entity, row, {}); input.setAttribute('aria-label', t('alias.title'));
+    const help = element('p', 'jd-dialog-intro', t('alias.help'));
     const commit = () => {
         const s = settings(); const key = aliasKey(entity.key, row.name);
         if (input.value.trim()) s.aliases[key] = input.value.trim(); else delete s.aliases[key];
         save(); refresh(); modal.close();
     };
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); commit(); } });
-    body.append(help, input, button('保存显示名', 'jd-primary-button', commit)); input.focus();
+    body.append(help, input, button(t('alias.save'), 'jd-primary-button', commit)); input.focus();
 }
 
 function editCrop(entity) {
-    const { modal, body } = dialog('调整封面');
+    const { modal, body } = dialog(t('crop.title'));
     const image = cover(entity, 'jd-cover jd-crop-preview');
-    body.append(image, element('p', 'jd-dialog-intro', '移动画面，让人物留在合适的位置。'));
+    body.append(image, element('p', 'jd-dialog-intro', t('crop.intro')));
     const current = settings().crops[entity.key] || DEFAULT_CROP;
     const values = { x: bounded(current.x, 50), y: bounded(current.y, 25) };
-    for (const [key, title] of [['x', '左右位置'], ['y', '上下位置']]) {
+    for (const [key, title] of [['x', t('crop.axisX')], ['y', t('crop.axisY')]]) {
         const label = element('label', 'jd-crop-label'); label.append(element('span', '', title));
         const range = element('input'); range.type = 'range'; range.min = '0'; range.max = '100'; range.value = String(values[key]);
         range.addEventListener('input', () => { values[key] = Number(range.value); const img = image.querySelector('img'); if (img) img.style.objectPosition = `${values.x}% ${values.y}%`; });
         label.append(range); body.append(label);
     }
     const replaceInput = element('input'); replaceInput.type = 'file'; replaceInput.accept = 'image/*'; replaceInput.hidden = true;
-    const replace = button('更换角色卡封面', 'jd-text-button jd-replace-avatar', () => replaceInput.click(), '替换酒馆原始角色卡图片，角色设定和存档会保留');
+    const replace = button(t('crop.replaceBtn'), 'jd-text-button jd-replace-avatar', () => replaceInput.click(), t('crop.replaceTitle'));
     replaceInput.addEventListener('change', () => {
         const file = replaceInput.files?.[0]; replaceInput.value = '';
         if (!file) return;
         safeAction(async () => {
             await replaceCharacterAvatar(entity, file);
             modal.close();
-            globalThis.toastr?.success('已更换角色卡封面。', '砚台 · 角色书架');
+            globalThis.toastr?.success(t('crop.replacedToast'), t('brand.name'));
         });
     });
     const coverActions = element('div', 'jd-cover-actions'); coverActions.append(replace, replaceInput);
-    body.append(coverActions, button('保存封面位置', 'jd-primary-button', () => { settings().crops[entity.key] = values; save(); for (const shell of shells) shell.draw(); modal.close(); }));
+    body.append(coverActions, button(t('crop.save'), 'jd-primary-button', () => { settings().crops[entity.key] = values; save(); for (const shell of shells) shell.draw(); modal.close(); }));
 }
 
 async function replaceCharacterAvatar(entity, file) {
-    if (entity.kind !== 'char') throw new Error('只有角色卡支持更换原始封面。');
-    if (entity.id === 'none') throw new Error('这张卡没有原始角色文件，请先在酒馆原生编辑页添加封面。');
-    if (!file.type?.startsWith('image/')) throw new Error('请选择图片文件。');
+    if (entity.kind !== 'char') throw new Error(t('crop.errCharOnly'));
+    if (entity.id === 'none') throw new Error(t('crop.errNoFile'));
+    if (!file.type?.startsWith('image/')) throw new Error(t('crop.errImageOnly'));
     const api = await loadCore();
     const form = new FormData(); form.append('avatar', file, file.name); form.append('avatar_url', entity.id);
     const response = await fetch(url('api/characters/edit-avatar'), {
         method: 'POST', headers: api.getRequestHeaders?.({ omitContentType: true }) || ctx().getRequestHeaders?.({ omitContentType: true }) || {}, body: form, cache: 'no-cache',
     });
-    if (!response.ok) throw new Error('当前酒馆未提供换封面接口，请使用原生角色编辑页。');
+    if (!response.ok) throw new Error(t('crop.errNoApi'));
     invalidateArchiveData({ bumpAvatars: true, entityKey: entity.key, entityId: entity.id, persistAvatars: true });
     for (const shell of shells) shell.draw();
 }
@@ -1624,7 +1649,22 @@ function writeEntityGalleryState(entity, patch = {}) {
     s.crops[entity.key] = nextPrimaryCrop;
     s.galleries[entity.key] = { randomCover: nextRandom, selectedId: nextSel, items: nextItems };
     save();
-    visitCoverPicks.clear();
+    if (!patch.preserveVisitPick) {
+        for (const k of [...visitCoverPicks.keys()]) {
+            if (k.includes(`:${entity.key}:`)) visitCoverPicks.delete(k);
+        }
+        if (nextRandom && typeof patch.previewCoverId === 'string' && patch.previewCoverId) {
+            const hasPrimary = Boolean(imageSource(entity));
+            const validIds = [
+                ...(hasPrimary ? ['primary'] : []),
+                ...nextItems.filter(it => Boolean(resolveSafeGalleryHref(it?.url))).map(it => String(it.id || resolveSafeGalleryHref(it.url))),
+            ];
+            const pickedIdx = validIds.indexOf(patch.previewCoverId);
+            if (pickedIdx >= 0 && validIds.length > 1) {
+                visitCoverPicks.set(`${galleryVisitEpoch}:${entity.key}:${validIds.length}`, pickedIdx);
+            }
+        }
+    }
     for (const view of shells) view.draw();
     globalThis.dispatchEvent?.(new CustomEvent('yantai:bookshelf:gallery-updated', { detail: { entityKey: entity.key, bumpAvatars: false } }));
     return readEntityGalleryState(entity);
@@ -1632,7 +1672,7 @@ function writeEntityGalleryState(entity, patch = {}) {
 
 function editCoverGallery(entity) {
     if (entity.kind !== 'char' || entity.id === 'none') return;
-    const { modal, body } = dialog(`多封面图库 · ${entity.name}`);
+    const { modal, body } = dialog(t('gallery.title', { name: entity.name }));
     let activeCoverId = readEntityGalleryState(entity).selectedId;
     let uploading = false;
 
@@ -1660,17 +1700,17 @@ function editCoverGallery(entity) {
                     method: 'POST', headers,
                     body: JSON.stringify({ image: base64, format, ch_name: '_yantai_covers', filename: `${stem}_${stamp}` }),
                 });
-                if (!res.ok) throw new Error(`上传立绘失败（HTTP ${res.status}）`);
+                if (!res.ok) throw new Error(t('gallery.errUploadHttp', { status: res.status }));
                 const payload = await res.json();
                 const relPath = typeof payload?.path === 'string' ? payload.path.trim().replace(/\\/g, '/') : '';
-                if (!relPath) throw new Error('服务端未返回有效图片路径');
+                if (!relPath) throw new Error(t('gallery.errNoPath'));
                 const entry = { id: `cov_${stamp}`, url: relPath, x: 50, y: 25 };
                 nextItems.push(entry);
                 activeCoverId = entry.id;
                 addedCount += 1;
             }
             if (addedCount === 0) {
-                report('当前图库已满（最多 24 张）或未能读取所选图片。');
+                report(t('gallery.errFull'));
                 return;
             }
             const autoRandom = state.items.length === 0 && addedCount > 0 ? true : state.randomCover;
@@ -1678,10 +1718,14 @@ function editCoverGallery(entity) {
                 items: nextItems,
                 randomCover: autoRandom,
                 selectedId: autoRandom ? state.selectedId : activeCoverId,
+                previewCoverId: activeCoverId,
             });
-            globalThis.toastr?.success(`已上传 ${addedCount} 张封面立绘${autoRandom ? '（已自动开启回首页随机轮换）' : ''}`, '砚台 · 角色书架');
+            globalThis.toastr?.success(
+                autoRandom ? t('gallery.uploadedAutoRandom', { count: addedCount }) : t('gallery.uploadedToast', { count: addedCount }),
+                t('brand.name'),
+            );
         } catch (err) {
-            report(err?.message || '上传封面失败');
+            report(err?.message || t('gallery.errUploadFallback'));
         } finally {
             uploading = false;
             renderGalleryModal();
@@ -1703,7 +1747,7 @@ function editCoverGallery(entity) {
         }
         const total = 1 + state.items.length;
 
-        const intro = element('p', 'jd-dialog-intro', '可为当前角色上传多张立绘（与伴侣角色档案互通）；传完后可在书架设置里随时关掉右上角按钮，轮换照常生效。');
+        const intro = element('p', 'jd-dialog-intro', t('gallery.intro'));
         const bar = element('div', 'jd-gallery-bar');
         const randomLabel = element('label', 'jd-gallery-toggle');
         const randomCheck = element('input');
@@ -1714,9 +1758,9 @@ function editCoverGallery(entity) {
             writeEntityGalleryState(entity, { randomCover: randomCheck.checked });
             renderGalleryModal();
         });
-        randomLabel.append(randomCheck, element('span', '', `回首页随机轮换（共 ${total} 张）`));
+        randomLabel.append(randomCheck, element('span', '', t('gallery.randomLabel', { total })));
 
-        const addBtn = button(uploading ? '上传中…' : '+ 上传立绘', 'jd-primary-button jd-gallery-upload-btn', () => uploadInput.click());
+        const addBtn = button(uploading ? t('gallery.uploading') : t('gallery.uploadBtn'), 'jd-primary-button jd-gallery-upload-btn', () => uploadInput.click());
         addBtn.disabled = uploading || state.items.length >= 24;
         bar.append(randomLabel, addBtn, uploadInput);
 
@@ -1726,9 +1770,9 @@ function editCoverGallery(entity) {
             const tile = element('div', `jd-gallery-tile${activeCoverId === id ? ' is-active' : ''}`);
             const pickBtn = button('', 'jd-gallery-pick', () => {
                 activeCoverId = id;
-                writeEntityGalleryState(entity, { selectedId: id });
+                writeEntityGalleryState(entity, { selectedId: id, previewCoverId: id });
                 renderGalleryModal();
-            }, `选择${badge}`);
+            }, t('gallery.selectTitle', { badge }));
             const img = element('img');
             img.src = src;
             img.alt = '';
@@ -1761,7 +1805,7 @@ function editCoverGallery(entity) {
                         selectedId: cur.selectedId === id ? 'primary' : cur.selectedId,
                     });
                     renderGalleryModal();
-                }, '移除此备用封面');
+                }, t('gallery.removeTitle'));
                 tile.append(delBtn);
             }
             return tile;
@@ -1773,7 +1817,7 @@ function editCoverGallery(entity) {
                 src: `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}yantai=${entityAvatarStamp(entity)}`,
                 x: state.primaryCrop.x,
                 y: state.primaryCrop.y,
-                badge: '原封面',
+                badge: t('gallery.primaryBadge'),
                 removable: false,
             }));
         }
@@ -1785,7 +1829,7 @@ function editCoverGallery(entity) {
                 src: href,
                 x: it.x,
                 y: it.y,
-                badge: `备用 ${idx + 1}`,
+                badge: t('gallery.altBadge', { n: idx + 1 }),
                 removable: true,
             }));
         });
@@ -1793,8 +1837,8 @@ function editCoverGallery(entity) {
         const activeItem = activeCoverId === 'primary' ? null : state.items.find(it => it.id === activeCoverId);
         const curPos = activeItem ? { x: activeItem.x, y: activeItem.y } : { ...state.primaryCrop };
         const cropBox = element('div', 'jd-gallery-crop');
-        cropBox.append(element('small', 'jd-gallery-crop-title', `调整「${activeItem ? '当前选中备用图' : '原封面'}」构图焦点`));
-        for (const [axis, labelText] of [['x', '左右位置'], ['y', '上下位置']]) {
+        cropBox.append(element('small', 'jd-gallery-crop-title', activeItem ? t('gallery.cropTitleAlt') : t('gallery.cropTitlePrimary')));
+        for (const [axis, labelText] of [['x', t('crop.axisX')], ['y', t('crop.axisY')]]) {
             const row = element('label', 'jd-crop-label');
             row.append(element('span', '', labelText));
             const range = element('input');
@@ -1808,9 +1852,9 @@ function editCoverGallery(entity) {
                 const latest = readEntityGalleryState(entity);
                 if (activeItem) {
                     const updated = latest.items.map(it => it.id === activeItem.id ? { ...it, x: curPos.x, y: curPos.y } : it);
-                    writeEntityGalleryState(entity, { items: updated });
+                    writeEntityGalleryState(entity, { items: updated, preserveVisitPick: true });
                 } else {
-                    writeEntityGalleryState(entity, { primaryCrop: { x: curPos.x, y: curPos.y } });
+                    writeEntityGalleryState(entity, { primaryCrop: { x: curPos.x, y: curPos.y }, preserveVisitPick: true });
                 }
             });
             row.append(range);
@@ -1834,16 +1878,16 @@ function card(entity, shell) {
             return;
         }
         choose(entity);
-    }, app.directOpenLatest && !entity.assistant ? `继续${entity.name}的最新存档` : `打开${entity.name}`); main.disabled = opening;
+    }, app.directOpenLatest && !entity.assistant ? t('card.continueAria', { name: entity.name }) : t('card.openAria', { name: entity.name })); main.disabled = opening;
     const image = cover(entity); const count = element('span', 'jd-save-count');
-    count.textContent = entity.kind === 'assistant' ? '随时开始' : Number.isFinite(counts.get(entity.key)) ? `${counts.get(entity.key)} 个存档` : '查看存档';
-    if (app.directOpenLatest && entity.kind !== 'assistant') count.title = '点击查看该角色的存档列表';
+    count.textContent = entity.kind === 'assistant' ? t('card.assistantBadge') : Number.isFinite(counts.get(entity.key)) ? (counts.get(entity.key) ? t('card.chatCount', { count: counts.get(entity.key) }) : t('card.startNew')) : t('card.viewChats');
+    if (app.directOpenLatest && entity.kind !== 'assistant') count.title = t('card.badgeDirectTitle');
     image.append(count);
     const text = element('div', 'jd-card-body');
     const name = element('h3', '', entity.name); name.title = entity.name;
-    const tags = element('p', 'jd-card-tags', entity.assistant ? '随手聊聊 · 工具' : entity.tags.slice(0, 2).join(' / ') || (entity.kind === 'group' ? '群像故事' : '角色故事'));
+    const tags = element('p', 'jd-card-tags', entity.assistant ? t('entity.assistantCardTags') : entity.tags.slice(0, 2).join(' / ') || (entity.kind === 'group' ? t('entity.groupStory') : t('entity.charStory')));
     const bottom = element('div', 'jd-card-bottom');
-    bottom.append(element('small', 'jd-last-played', entity.assistant ? '酒馆助手' : dateLabel(entity.last)), element('span', 'jd-card-action', app.directOpenLatest && !entity.assistant ? '续聊 ↗' : '打开 ↗'));
+    bottom.append(element('small', 'jd-last-played', entity.assistant ? t('entity.assistantName') : dateLabel(entity.last)), element('span', 'jd-card-action', app.directOpenLatest && !entity.assistant ? t('card.actionContinue') : t('card.actionOpen')));
     text.append(name, tags, bottom); main.append(image, text); item.append(main);
     const actions = element('div', 'jd-card-tools');
     if (app.showPin && !entity.assistant) {
@@ -1855,25 +1899,25 @@ function card(entity, shell) {
             if (!wasPinned) cur.pinned.push(entity.key);
             save();
             for (const view of shells) view.draw();
-            shell.notice.textContent = `${entity.name}${wasPinned ? '已取消置顶' : '已置顶'}`;
+            shell.notice.textContent = wasPinned ? t('card.unpinnedNotice', { name: entity.name }) : t('card.pinnedNotice', { name: entity.name });
             [...shell.grid.children].find(card => card.dataset.key === entity.key)?.querySelector('.jd-pin')?.focus({ preventScroll: true });
-        }, `${pinned ? '取消置顶' : '置顶'}${entity.name}`);
+        }, pinned ? t('card.unpin', { name: entity.name }) : t('card.pin', { name: entity.name }));
         pin.setAttribute('aria-pressed', String(pinned));
         actions.append(pin);
     }
     if (app.showFavorite) {
         const favorite = button('', 'jd-icon-button jd-favorite', () => {
             settings().favorites[entity.key] = !isFavorite(entity, settings()); save(); for (const view of shells) view.draw();
-        }, `收藏${entity.name}`);
+        }, t('card.favorite', { name: entity.name }));
         favorite.setAttribute('aria-pressed', String(isFavorite(entity, s))); actions.append(favorite);
     }
     if (app.showCrop && entity.kind === 'char') {
-        const cropBtn = button('⌖', 'jd-icon-button jd-crop', () => editCrop(entity), `调整${entity.name}的封面位置`);
+        const cropBtn = button('⌖', 'jd-icon-button jd-crop', () => editCrop(entity), t('card.cropTitle', { name: entity.name }));
         actions.append(cropBtn);
     }
     if (app.showGallery && entity.kind === 'char' && entity.id !== 'none') {
         const galCount = Array.isArray(s.galleries?.[entity.key]?.items) ? s.galleries[entity.key].items.length : 0;
-        const galBtn = button('', 'jd-icon-button jd-gallery', () => editCoverGallery(entity), galCount > 0 ? `多封面图库（共 ${galCount + 1} 张）` : `上传多张封面立绘与轮换`);
+        const galBtn = button('', 'jd-icon-button jd-gallery', () => editCoverGallery(entity), galCount > 0 ? t('card.galleryTitleCount', { count: galCount + 1 }) : t('card.galleryTitleEmpty'));
         if (galCount > 0) galBtn.setAttribute('aria-pressed', 'true');
         actions.append(galBtn);
     }
@@ -1890,15 +1934,17 @@ function card(entity, shell) {
 }
 
 function createShelf(isHome = false) {
-    const root = element('section', 'jd-bookshelf'); root.setAttribute('aria-label', '角色书架');
+    const root = element('section', 'jd-bookshelf');
+    root.dataset.jdLang = getActiveLang();
+    root.setAttribute('aria-label', t('toolbar.ariaLabel'));
     applyAppearanceToRoot(root);
     const toolbar = element('div', 'jd-shelf-toolbar');
     const navigation = element('div', 'jd-shelf-navigation');
-    const tabs = element('div', 'jd-tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', '筛选角色');
-    const search = element('input', 'jd-input jd-search'); search.type = 'search'; search.placeholder = '搜索角色名或标签…'; search.setAttribute('aria-label', '搜索角色名或标签');
+    const tabs = element('div', 'jd-tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', t('toolbar.filterGroup'));
+    const search = element('input', 'jd-input jd-search'); search.type = 'search'; search.placeholder = t('toolbar.searchPlaceholder'); search.setAttribute('aria-label', t('toolbar.searchAria'));
     const sortControl = element('div', 'jd-sort-control');
     const sortMenu = element('div', 'jd-sort-menu'); sortMenu.id = `jd-bookshelf-sort-${++dialogId}`;
-    sortMenu.setAttribute('role', 'menu'); sortMenu.setAttribute('aria-label', '角色排序'); sortMenu.hidden = true;
+    sortMenu.setAttribute('role', 'menu'); sortMenu.setAttribute('aria-label', t('sort.ariaLabel')); sortMenu.hidden = true;
     const sortItems = new Map();
     const closeSort = (restoreFocus = false) => {
         sortMenu.hidden = true; sort.setAttribute('aria-expanded', 'false');
@@ -1911,9 +1957,9 @@ function createShelf(isHome = false) {
         document.addEventListener('pointerdown', outsideSort, true);
         sortItems.get(normalizeSort(settings().sort))?.focus({ preventScroll: true });
     };
-    const sort = button('排序', 'jd-tab jd-sort-toggle', () => sortMenu.hidden ? openSort() : closeSort(true));
+    const sort = button(t('sort.label'), 'jd-tab jd-sort-toggle', () => sortMenu.hidden ? openSort() : closeSort(true));
     sort.setAttribute('aria-haspopup', 'menu'); sort.setAttribute('aria-expanded', 'false'); sort.setAttribute('aria-controls', sortMenu.id);
-    for (const [value, label] of SORT_OPTIONS) {
+    for (const value of SORT_OPTION_IDS) {
         const option = button('', 'jd-sort-option', () => {
             closeSort(true);
             if (normalizeSort(settings().sort) === value) return;
@@ -1921,8 +1967,9 @@ function createShelf(isHome = false) {
             for (const view of shells) { view.page = 0; view.draw(); }
             shell.remember();
         });
+        const labelSpan = element('span', 'jd-sort-option-label', getSortLabel(value));
         const mark = element('span', 'jd-sort-mark', '✓'); mark.setAttribute('aria-hidden', 'true');
-        option.append(element('span', '', label), mark); option.dataset.sort = value;
+        option.append(labelSpan, mark); option.dataset.sort = value;
         option.setAttribute('role', 'menuitemradio'); option.tabIndex = -1;
         sortItems.set(value, option); sortMenu.append(option);
     }
@@ -1945,27 +1992,40 @@ function createShelf(isHome = false) {
     sortControl.append(sort, sortMenu);
     navigation.append(tabs, sortControl);
     toolbar.append(navigation);
-    let standaloneSettingsBtn = null;
+
+    const endGroup = element('div', 'jd-toolbar-end');
+    const standaloneSettingsBtn = button('', 'jd-tab jd-standalone-settings', openAppearanceDialog, t('toolbar.settingsTitle'));
+    const settingsIcon = element('span', 'jd-btn-icon');
+    settingsIcon.setAttribute('aria-hidden', 'true');
+    settingsIcon.innerHTML = SETTINGS_ICON_SVG;
+    const settingsLabel = element('span', 'jd-settings-label', '');
+    standaloneSettingsBtn.append(settingsIcon, settingsLabel);
+    updateSettingsButtonAppearance(standaloneSettingsBtn, isHome);
+    endGroup.append(standaloneSettingsBtn);
+
+    let nativeHomeBtn = null;
     if (isHome) {
-        const endGroup = element('div', 'jd-toolbar-end');
-        endGroup.append(button('原版首页', 'jd-tab jd-native-home', () => { dismissedHome = true; reconcileHome(); }));
-        standaloneSettingsBtn = button('设置', 'jd-tab jd-standalone-settings', openAppearanceDialog, '调整书架每行数量、圆角、右上角按钮与卡片信息显示');
-        standaloneSettingsBtn.hidden = isStMateInstalled();
-        endGroup.append(standaloneSettingsBtn);
-        toolbar.append(endGroup);
+        nativeHomeBtn = button('', 'jd-tab jd-native-home', () => { dismissedHome = true; reconcileHome(); }, t('toolbar.nativeHomeTitle'));
+        const homeIcon = element('span', 'jd-btn-icon jd-native-home-icon');
+        homeIcon.setAttribute('aria-hidden', 'true');
+        homeIcon.innerHTML = NATIVE_HOME_ICON_SVG;
+        const homeLabel = element('span', 'jd-native-home-label', t('toolbar.nativeHome'));
+        nativeHomeBtn.append(homeIcon, homeLabel);
+        endGroup.append(nativeHomeBtn);
     }
+    toolbar.append(endGroup);
     toolbar.append(search);
     const info = element('div', 'jd-shelf-info'); const tally = element('span', 'jd-card-tally');
-    const refresh = button('', 'jd-text-button jd-refresh-btn', () => { invalidateArchiveData({ bumpAvatars: true, persistAvatars: true }); for (const view of shells) view.draw(); }, '刷新角色与存档列表');
+    const refresh = button('', 'jd-text-button jd-refresh-btn', () => { galleryVisitEpoch += 1; visitCoverPicks.clear(); invalidateArchiveData({ bumpAvatars: true, persistAvatars: true }); for (const view of shells) view.draw(); }, t('toolbar.refreshTitle'));
     refresh.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.3 6.4L3 16"/><path d="M3 20v-4h4"/><path d="M3 12a9 9 0 0 1 15.3-6.4L21 8"/><path d="M21 4v4h-4"/></svg>';
     const sortStatus = element('span', 'jd-sort-status'); sortStatus.setAttribute('role', 'status');
-    const addCharacter = button('', 'jd-add-character', openNativeCharacterImporter, '从文件导入角色卡');
+    const addCharacter = button('', 'jd-add-character', openNativeCharacterImporter, t('toolbar.importTitle'));
     addCharacter.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><polyline points="14 3 14 8 19 8"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>';
     const notice = element('p', 'jd-shelf-notice'); notice.setAttribute('role', 'status');
     const grid = element('div', 'jd-story-grid');
-    const pager = element('nav', 'jd-pager'); pager.setAttribute('aria-label', '书架分页');
-    const shell = { root, grid, notice, standaloneSettingsBtn, ...shelfView(settings()), query: '', sortRun: 0,
-        entities: new Map(), visible: new Map(), countTargets: new Set(), visibility: null, dispose: null, draw: null };
+    const pager = element('nav', 'jd-pager'); pager.setAttribute('aria-label', t('pager.ariaLabel'));
+    const shell = { root, grid, notice, standaloneSettingsBtn, isHome, ...shelfView(settings()), query: '', sortRun: 0,
+        entities: new Map(), visible: new Map(), countTargets: new Set(), visibility: null, dispose: null, draw: null, refreshLanguage: null };
     shell.remember = () => {
         shell.viewTouched = true;
         if (rememberShelfView(settings(), { scope: shell.scope, filter: shell.filter, page: shell.query ? 0 : shell.page })) save();
@@ -1974,7 +2034,7 @@ function createShelf(isHome = false) {
         onBatchDelete: (keys, viewShell) => batchDeleteCharactersFromShelf(keys, viewShell),
         redraw: () => { for (const view of shells) view.draw(); } });
     tabs.append(shell.organizer.control);
-    const favoriteTab = button('收藏', 'jd-tab', () => { shell.filter = shell.filter === 'favorites' ? 'all' : 'favorites'; shell.page = 0; shell.draw(); shell.remember(); });
+    const favoriteTab = button(t('toolbar.favorites'), 'jd-tab', () => { shell.filter = shell.filter === 'favorites' ? 'all' : 'favorites'; shell.page = 0; shell.draw(); shell.remember(); });
     favoriteTab.dataset.filter = 'favorites'; tabs.append(favoriteTab);
     info.append(tally, addCharacter, sortStatus, shell.organizer.organize, refresh);
     const pageLabel = element('span', 'jd-page-label'); pageLabel.setAttribute('aria-live', 'polite');
@@ -1984,11 +2044,16 @@ function createShelf(isHome = false) {
         if (isHome) document.getElementById('chat').scrollTop = 0;
         else root.scrollIntoView({ block: 'start', behavior: 'instant' });
     };
-    const previous = button('上一页', 'jd-text-button', () => turnPage(-1));
-    const next = button('下一页', 'jd-text-button', () => turnPage(1));
+    const previous = button(t('pager.prev'), 'jd-text-button', () => turnPage(-1));
+    const next = button(t('pager.next'), 'jd-text-button', () => turnPage(1));
     const sizeLabel = element('label', 'jd-page-size-label');
-    const size = element('select', 'jd-page-size'); size.setAttribute('aria-label', '每页卡片数量');
-    for (const value of [20, 40]) { const option = element('option', '', `${value} 张 / 页`); option.value = String(value); size.append(option); }
+    const size = element('select', 'jd-page-size'); size.setAttribute('aria-label', t('pager.sizeAria'));
+    const sizeOptions = [20, 40].map(value => {
+        const option = element('option', '', t('pager.sizeOption', { count: value }));
+        option.value = String(value);
+        size.append(option);
+        return [value, option];
+    });
     size.value = String(settings().pageSize);
     size.addEventListener('change', () => {
         settings().pageSize = pageSize(size.value); save();
@@ -2007,6 +2072,48 @@ function createShelf(isHome = false) {
             if (entity) loadCount(entity).then(value => updateCounts(key, value));
         }
     }, { rootMargin: '180px 0px' });
+    shell.refreshLanguage = () => {
+        root.dataset.jdLang = getActiveLang();
+        root.setAttribute('aria-label', t('toolbar.ariaLabel'));
+        tabs.setAttribute('aria-label', t('toolbar.filterGroup'));
+        search.placeholder = t('toolbar.searchPlaceholder');
+        search.setAttribute('aria-label', t('toolbar.searchAria'));
+        sort.textContent = t('sort.label');
+        sortMenu.setAttribute('aria-label', t('sort.ariaLabel'));
+        for (const [value, option] of sortItems) {
+            const lbl = option.querySelector('.jd-sort-option-label');
+            if (lbl) lbl.textContent = getSortLabel(value);
+        }
+        favoriteTab.textContent = t('toolbar.favorites');
+        updateSettingsButtonAppearance(standaloneSettingsBtn, isHome);
+        if (nativeHomeBtn && nativeHomeBtn.dataset.stmMode !== 'active') {
+            let homeLbl = nativeHomeBtn.querySelector('.jd-native-home-label');
+            if (!homeLbl) {
+                nativeHomeBtn.replaceChildren();
+                const homeIcon = element('span', 'jd-btn-icon jd-native-home-icon');
+                homeIcon.setAttribute('aria-hidden', 'true');
+                homeIcon.innerHTML = NATIVE_HOME_ICON_SVG;
+                homeLbl = element('span', 'jd-native-home-label', t('toolbar.nativeHome'));
+                nativeHomeBtn.append(homeIcon, homeLbl);
+            } else {
+                homeLbl.textContent = t('toolbar.nativeHome');
+            }
+            nativeHomeBtn.title = t('toolbar.nativeHomeTitle');
+            nativeHomeBtn.setAttribute('aria-label', t('toolbar.nativeHomeTitle'));
+        }
+        refresh.title = t('toolbar.refreshTitle');
+        refresh.setAttribute('aria-label', t('toolbar.refreshTitle'));
+        if (addCharacter.dataset.stmMode !== 'active') {
+            addCharacter.title = t('toolbar.importTitle');
+            addCharacter.setAttribute('aria-label', t('toolbar.importTitle'));
+        }
+        pager.setAttribute('aria-label', t('pager.ariaLabel'));
+        previous.textContent = t('pager.prev');
+        next.textContent = t('pager.next');
+        size.setAttribute('aria-label', t('pager.sizeAria'));
+        for (const [value, option] of sizeOptions) option.textContent = t('pager.sizeOption', { count: value });
+        shell.draw();
+    };
     shell.draw = () => {
         const all = entitiesFromContext(ctx(), assistantAvatar());
         shell.entities = new Map(all.map(entity => [entity.key, entity]));
@@ -2016,7 +2123,7 @@ function createShelf(isHome = false) {
             shell.visibility?.disconnect();
             const window = pageWindow(ordered, shell.page, settings().pageSize); shell.page = window.page;
             shell.visible.clear(); grid.replaceChildren(...window.items.map(entity => card(entity, shell)));
-            if (!chosen.length) grid.append(element('p', 'jd-empty', shell.filter === 'favorites' ? '这里还没有收藏的角色卡。' : shell.scope === 'all' ? '没有找到匹配的角色卡或群聊。' : '这个文件夹里还没有匹配的卡片。点「整理」可批量移入。'));
+            if (!chosen.length) grid.append(element('p', 'jd-empty', shell.filter === 'favorites' ? t('empty.favorites') : shell.scope === 'all' ? t('empty.all') : t('empty.folder')));
             for (const entity of window.items) if (counts.has(entity.key)) updateCounts(entity.key, counts.get(entity.key));
             pageLabel.textContent = `${window.page + 1} / ${window.pages}`;
             previous.disabled = window.page === 0; next.disabled = window.page + 1 >= window.pages;
@@ -2025,10 +2132,10 @@ function createShelf(isHome = false) {
         };
         const characterCount = chosen.filter(e => e.kind === 'char' && !e.assistant).length;
         const groupCount = chosen.filter(e => e.kind === 'group').length;
-        tally.textContent = `${characterCount} 张角色卡${groupCount ? ` · ${groupCount} 个群聊` : ''}${shell.query ? ' · 搜索结果' : ''}`;
+        tally.textContent = `${t('toolbar.tally', { chars: characterCount })}${groupCount ? t('toolbar.tallyGroups', { groups: groupCount }) : ''}${shell.query ? t('toolbar.tallySearch') : ''}`;
         favoriteTab.setAttribute('aria-pressed', String(shell.filter === 'favorites'));
         const activeSort = normalizeSort(settings().sort);
-        sort.title = `当前排序：${SORT_OPTIONS.find(([value]) => value === activeSort)[1]}`;
+        sort.title = t('sort.currentTitle', { label: getSortLabel(activeSort) });
         for (const [value, option] of sortItems) option.setAttribute('aria-checked', String(value === activeSort));
         const run = ++shell.sortRun;
         shell.countTargets = new Set(activeSort === 'count' ? chosen.filter(e => !e.assistant).map(e => e.key) : []);
@@ -2039,10 +2146,10 @@ function createShelf(isHome = false) {
             const missing = targets.filter(entity => !counts.has(entity.key));
             const showUnknown = () => {
                 const unknown = targets.filter(entity => !Number.isFinite(counts.get(entity.key))).length;
-                sortStatus.textContent = unknown ? `${unknown} 张卡数量未读到，可点刷新重试` : '';
+                sortStatus.textContent = unknown ? t('sort.unknownCount', { count: unknown }) : '';
             };
             if (missing.length) {
-                sortStatus.textContent = '正在统计存档…';
+                sortStatus.textContent = t('sort.counting');
                 const revision = cardsRevision;
                 Promise.all(missing.map(entity => loadCount(entity))).then(() => {
                     if (!enabledRuntime || !shells.has(shell) || run !== shell.sortRun || revision !== cardsRevision || normalizeSort(settings().sort) !== 'count') return;
@@ -2161,11 +2268,11 @@ function reconcileHome() {
     if (eligible && dismissedHome) {
         let entry = returnButton;
         if (!entry) {
-            entry = button('', 'menu_button menu_button_icon', restoreHome, '返回书架');
+            entry = button('', 'menu_button menu_button_icon', restoreHome, t('brand.shelfReturnTitle'));
             entry.id = 'jd-bookshelf-return';
             const icon = element('i', 'fa-solid fa-book-open');
             icon.setAttribute('aria-hidden', 'true');
-            entry.append(icon, element('span', '', '书架'));
+            entry.append(icon, element('span', '', t('brand.shelfReturn')));
         }
         // Share the native welcome shortcuts row; keep its other controls intact.
         const shortcuts = welcome.querySelector('.welcomeShortcuts') || welcome.querySelector('.welcomeHeader') || welcome;
@@ -2206,10 +2313,48 @@ function openNativeCharacterImporter() {
     const input = document.getElementById('character_import_file');
     if (native) native.click();
     else if (input) input.click();
-    else report('当前酒馆没有找到原生角色卡导入入口。');
+    else report(t('drawer.noImporter'));
+}
+function applyLanguageChange(nextPref) {
+    const normalized = normalizeLanguagePref(nextPref);
+    const s = settings();
+    if (s.language !== normalized) {
+        s.language = normalized;
+        save();
+    }
+    const lang = syncActiveLang(s.language, { ignoreUrlOverride: true });
+    if (controlModule) controlModule.label = t('control.label');
+    for (const dlg of document.querySelectorAll('.jd-shelf-dialog')) {
+        dlg.dataset.jdLang = lang;
+    }
+    const menuEntry = document.getElementById('jd-bookshelf-open');
+    if (menuEntry) {
+        const span = menuEntry.querySelector('span');
+        if (span) span.textContent = t('brand.short');
+    }
+    const retBtn = document.getElementById('jd-bookshelf-return');
+    if (retBtn) {
+        retBtn.title = t('brand.shelfReturnTitle');
+        retBtn.setAttribute('aria-label', t('brand.shelfReturnTitle'));
+        const span = retBtn.querySelector('span');
+        if (span) span.textContent = t('brand.shelfReturn');
+    }
+    renderSettingsDrawer();
+    for (const shell of shells) {
+        if (shell.refreshLanguage) shell.refreshLanguage();
+        else shell.draw();
+    }
+}
+function createGithubLink() {
+    const link = element('a', 'jd-github-link', t('appearance.githubLink', { version: BOOKSHELF_VERSION }));
+    link.href = DEFAULT_REPOSITORY;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.title = t('appearance.githubTitle');
+    return link;
 }
 function openAppearanceDialog() {
-    const { modal, body } = dialog('角色书架外观设置');
+    const { modal, body, heading, close } = dialog(t('appearance.title'));
     const applyPatch = patch => {
         const s = settings();
         const prev = s.appearance;
@@ -2227,8 +2372,13 @@ function openAppearanceDialog() {
     };
 
     const renderDialog = () => {
+        modal.dataset.jdLang = getActiveLang();
+        heading.textContent = t('appearance.title');
+        close.title = t('common.close');
+        close.setAttribute('aria-label', t('common.close'));
         body.replaceChildren();
-        const app = settings().appearance;
+        const s = settings();
+        const app = s.appearance;
         const isCustom = Object.keys(DEFAULT_APPEARANCE).some(k => app[k] !== DEFAULT_APPEARANCE[k]);
 
         const makeOptRow = (title, keyName, options) => {
@@ -2262,48 +2412,63 @@ function openAppearanceDialog() {
 
         const secLayout = element('div', 'jd-app-section');
         secLayout.append(
-            element('div', 'jd-app-subhead', '卡片尺寸与外观'),
-            makeOptRow('手机端每行', 'mobileCols', [[2, '2 列（默认）'], [3, '3 列（小图）']]),
-            makeOptRow('电脑端每行', 'desktopCols', [[0, '自动'], [3, '3 列'], [4, '4 列'], [5, '5 列'], [6, '6 列']]),
-            makeOptRow('封面比例', 'coverRatio', [['3:4', '3:4 竖版'], ['1:1', '1:1 方形']]),
-            makeOptRow('卡片圆角', 'cardRadius', [[0, '直角'], [5, '微圆'], [10, '柔和'], [16, '圆润']]),
+            element('div', 'jd-app-subhead', t('appearance.secLayout')),
+            makeOptRow(t('appearance.mobileCols'), 'mobileCols', [[2, t('appearance.mobileCols2')], [3, t('appearance.mobileCols3')]]),
+            makeOptRow(t('appearance.desktopCols'), 'desktopCols', [[0, t('appearance.desktopAuto')], [3, t('appearance.desktopColN', { n: 3 })], [4, t('appearance.desktopColN', { n: 4 })], [5, t('appearance.desktopColN', { n: 5 })], [6, t('appearance.desktopColN', { n: 6 })]]),
+            makeOptRow(t('appearance.coverRatio'), 'coverRatio', [['3:4', t('appearance.ratio34')], ['1:1', t('appearance.ratio11')]]),
+            makeOptRow(t('appearance.cardRadius'), 'cardRadius', [[0, t('appearance.radius0')], [5, t('appearance.radius5')], [10, t('appearance.radius10')], [16, t('appearance.radius16')]]),
         );
 
         const secTools = element('div', 'jd-app-section');
         secTools.append(
-            element('div', 'jd-app-subhead', '封面右上角操作按钮'),
-            makeOptRow('按钮样式', 'toolStyle', [['pill', '半透圆底'], ['bare', '极简无底'], ['mini', '小巧无底']]),
-            makeToggleRow('置顶按钮', 'showPin', '点一下即可置顶到书架最前'),
-            makeToggleRow('收藏按钮', 'showFavorite', '配合顶部「收藏」筛选快速找到常玩角色'),
-            makeToggleRow('调整封面（裁剪焦点）', 'showCrop', '拖拽调整构图位置或替换原始角色封面'),
-            makeToggleRow('多封面图库与轮换', 'showGallery', '上传多张立绘并开启回首页随机轮换（传完可随时关掉按钮）'),
+            element('div', 'jd-app-subhead', t('appearance.secTools')),
+            makeOptRow(t('appearance.toolStyle'), 'toolStyle', [['pill', t('appearance.toolPill')], ['bare', t('appearance.toolBare')], ['mini', t('appearance.toolMini')]]),
+            makeToggleRow(t('appearance.showPin'), 'showPin', t('appearance.showPinHint')),
+            makeToggleRow(t('appearance.showFavorite'), 'showFavorite', t('appearance.showFavoriteHint')),
+            makeToggleRow(t('appearance.showCrop'), 'showCrop', t('appearance.showCropHint')),
+            makeToggleRow(t('appearance.showGallery'), 'showGallery', t('appearance.showGalleryHint')),
         );
 
         const secMeta = element('div', 'jd-app-section');
         secMeta.append(
-            element('div', 'jd-app-subhead', '卡片信息显示'),
-            makeToggleRow('封面左下角「存档数」', 'showSaveCount'),
-            makeToggleRow('角色标签行（Tags）', 'showTags'),
-            makeToggleRow('底部时间与「打开」栏', 'showBottomBar', '与标签行一并关闭即可变身极简画册墙'),
+            element('div', 'jd-app-subhead', t('appearance.secMeta')),
+            makeToggleRow(t('appearance.showSaveCount'), 'showSaveCount'),
+            makeToggleRow(t('appearance.showTags'), 'showTags'),
+            makeToggleRow(t('appearance.showBottomBar'), 'showBottomBar', t('appearance.showBottomBarHint')),
         );
+
+        const langRow = element('div', 'jd-app-row');
+        langRow.append(element('span', 'jd-app-label', t('appearance.language')));
+        const langPills = element('div', 'jd-app-pills');
+        for (const [val, labelText] of [['auto', t('appearance.langAuto')], ['zh', t('appearance.langZh')], ['en', t('appearance.langEn')]]) {
+            const active = s.language === val;
+            const btn = button(labelText, `jd-app-pill${active ? ' is-active' : ''}`, () => {
+                applyLanguageChange(val);
+                renderDialog();
+            });
+            btn.dataset.langPref = val;
+            btn.setAttribute('aria-pressed', String(active));
+            langPills.append(btn);
+        }
+        langRow.append(langPills);
 
         const secBehavior = element('div', 'jd-app-section');
         secBehavior.append(
-            element('div', 'jd-app-subhead', '打开方式'),
-            makeToggleRow(
-                '点击卡片直接进入最新存档',
-                'directOpenLatest',
-                '默认关闭（先弹出存档列表）；开启后点卡片直接续聊最新存档，想切其他存档时点封面左下角「存档数」即可。',
-            ),
+            element('div', 'jd-app-subhead', t('appearance.secBehavior')),
+            makeToggleRow(t('appearance.directOpen'), 'directOpenLatest', t('appearance.directOpenHint')),
+            langRow,
         );
 
-        const foot = element('div', 'jd-dialog-footer');
-        const note = element('small', 'jd-app-foot-note', '全部修改实时生效，仅调整展示与打开方式，不改动角色卡与存档。');
-        foot.append(note);
+        const foot = element('div', 'jd-dialog-footer jd-app-footer');
+        const footMeta = element('div', 'jd-app-foot-meta');
+        footMeta.append(element('small', 'jd-app-foot-note', t('appearance.footNote')), createGithubLink());
+        foot.append(footMeta);
+        const footBtns = element('div', 'jd-app-foot-buttons');
         if (isCustom) {
-            foot.append(button('恢复默认', 'jd-secondary-button jd-app-reset', () => applyPatch(null)));
+            footBtns.append(button(t('common.resetDefault'), 'jd-secondary-button jd-app-reset', () => applyPatch(null)));
         }
-        foot.append(button('完成', 'jd-primary-button jd-app-done', () => modal.close()));
+        footBtns.append(button(t('common.done'), 'jd-primary-button jd-app-done', () => modal.close()));
+        foot.append(footBtns);
 
         body.append(secLayout, secTools, secMeta, secBehavior, foot);
     };
@@ -2313,13 +2478,13 @@ function openAppearanceDialog() {
 
 function openShelf() {
     if (!settings().enabled) {
-        report('角色书架已在砚台总库中关闭。可重新开启模块后使用。');
+        report(t('drawer.disabledReport'));
         return;
     }
-    if (opening) { report('正在打开存档，请稍候。'); return; }
+    if (opening) { report(t('drawer.busyReport')); return; }
     if (!hasSelection() && settings().enabled && document.querySelector('#chat .welcomePanel')) { restoreHome(); return; }
     if (rootHome?.root.isConnected) { document.getElementById('chat').scrollTop = 0; rootHome.root.querySelector('.jd-search').focus(); return; }
-    const { modal, body } = dialog('角色书架', true);
+    const { modal, body } = dialog(t('brand.short'), true);
     const shelf = createShelf(); body.append(shelf.root);
     modal.addEventListener('close', shelf.dispose, { once: true });
 }
@@ -2335,12 +2500,56 @@ function updateEnabledUi(value = settings().enabled) {
     const hideCheck = document.getElementById('jd-bookshelf-hide-composer-check');
     if (hideCheck) hideCheck.checked = settings().hideHomeComposer !== false;
 }
+function renderSettingsDrawer() {
+    const panel = document.getElementById('jd-bookshelf-settings');
+    if (!panel) return;
+    const titleEl = panel.querySelector('.inline-drawer-header > b');
+    if (titleEl) titleEl.textContent = t('brand.drawerTitle');
+    const content = document.getElementById('jd-bookshelf-settings-content');
+    if (!content) return;
+    content.replaceChildren();
+    const s = settings();
+    const statusRow = element('small', 'jd-install-status');
+    statusRow.append(element('span', '', t('drawer.status', { version: BOOKSHELF_VERSION })), document.createTextNode(' · '), createGithubLink());
+    const label = element('label', 'checkbox_label'); const check = element('input'); check.type = 'checkbox'; check.id = 'jd-bookshelf-enabled-check'; check.checked = s.enabled;
+    check.addEventListener('change', () => { settings().enabled = check.checked; dismissedHome = false; save(); updateEnabledUi(check.checked); scheduleHome(); globalThis.dispatchEvent?.(new CustomEvent('yantai:control:updated', { detail: { id: 'yantai-bookshelf', moduleKey: 'bookshelf', enabled: check.checked, source: 'user' } })); });
+    label.append(check, element('span', '', t('drawer.enableLabel')));
+    const hideLabel = element('label', 'checkbox_label'); const hideCheck = element('input'); hideCheck.type = 'checkbox'; hideCheck.id = 'jd-bookshelf-hide-composer-check'; hideCheck.checked = s.hideHomeComposer !== false;
+    hideCheck.addEventListener('change', () => { settings().hideHomeComposer = hideCheck.checked; save(); syncHomeComposerClass(); });
+    hideLabel.append(hideCheck, element('span', '', t('drawer.hideComposerLabel')));
+    const langRow = element('div', 'jd-drawer-lang-row');
+    langRow.append(element('span', 'jd-drawer-lang-label', t('appearance.language')));
+    const langBtns = element('div', 'jd-drawer-lang-pills');
+    for (const [val, text] of [['auto', t('appearance.langAuto')], ['zh', t('appearance.langZh')], ['en', t('appearance.langEn')]]) {
+        const active = s.language === val;
+        const btn = button(text, `menu_button jd-drawer-lang-btn${active ? ' is-active' : ''}`, () => applyLanguageChange(val));
+        btn.dataset.langPref = val;
+        btn.setAttribute('aria-pressed', String(active));
+        langBtns.append(btn);
+    }
+    langRow.append(langBtns);
+    const actionRow = element('div', 'jd-settings-actions');
+    actionRow.append(
+        button(t('drawer.openShelf'), 'menu_button jd-settings-btn', openShelf, t('drawer.openShelfTitle')),
+        button(t('drawer.appearance'), 'menu_button jd-settings-btn jd-appearance-open', openAppearanceDialog, t('drawer.appearanceTitle')),
+        button(t('drawer.versions'), 'menu_button jd-settings-btn jd-version-open', showVersionManager, t('drawer.versionsTitle')),
+    );
+    content.append(
+        statusRow,
+        label,
+        hideLabel,
+        langRow,
+        actionRow,
+        element('small', 'jd-settings-note', t('drawer.note')),
+    );
+    updateEnabledUi();
+}
 function installControls() {
     if (!document.getElementById('jd-bookshelf-open')) {
         const menu = document.getElementById('extensionsMenu');
         if (menu) {
             const entry = element('div', 'list-group-item flex-container flexGap5 interactable'); entry.id = 'jd-bookshelf-open'; entry.tabIndex = 0; entry.setAttribute('role', 'button'); entry.setAttribute('aria-disabled', String(opening));
-            entry.append(element('i', 'fa-solid fa-book-open'), element('span', '', '角色书架'));
+            entry.append(element('i', 'fa-solid fa-book-open'), element('span', '', t('brand.short')));
             entry.addEventListener('click', openShelf); entry.addEventListener('keydown', e => { if (['Enter', ' '].includes(e.key)) { e.preventDefault(); openShelf(); } }); menu.append(entry);
         }
     }
@@ -2353,39 +2562,22 @@ function installControls() {
         icon.setAttribute('aria-hidden', 'true');
         header.tabIndex = 0; header.setAttribute('role', 'button');
         header.setAttribute('aria-expanded', 'false'); header.setAttribute('aria-controls', 'jd-bookshelf-settings-content');
-        header.append(element('b', '', '砚台 · 角色书架'), icon);
+        header.append(element('b', '', t('brand.drawerTitle')), icon);
         // Native delegated click handling owns the drawer and its theme styling.
         header.addEventListener('click', () => header.setAttribute('aria-expanded', String(icon.classList.contains('down'))));
         header.addEventListener('keydown', event => {
             if (['Enter', ' '].includes(event.key)) { event.preventDefault(); event.stopPropagation(); header.click(); }
         });
         const content = element('div', 'inline-drawer-content'); content.id = 'jd-bookshelf-settings-content';
-        content.append(element('small', 'jd-install-status', `已加载 · V${BOOKSHELF_VERSION} · 配色跟随当前酒馆主题`));
-        const label = element('label', 'checkbox_label'); const check = element('input'); check.type = 'checkbox'; check.id = 'jd-bookshelf-enabled-check'; check.checked = settings().enabled;
-        check.addEventListener('change', () => { settings().enabled = check.checked; dismissedHome = false; save(); updateEnabledUi(check.checked); scheduleHome(); globalThis.dispatchEvent?.(new CustomEvent('yantai:control:updated', { detail: { id: 'yantai-bookshelf', moduleKey: 'bookshelf', enabled: check.checked, source: 'user' } })); });
-        label.append(check, element('span', '', '启用角色书架（首页直接显示）'));
-        const hideLabel = element('label', 'checkbox_label'); const hideCheck = element('input'); hideCheck.type = 'checkbox'; hideCheck.id = 'jd-bookshelf-hide-composer-check'; hideCheck.checked = settings().hideHomeComposer !== false;
-        hideCheck.addEventListener('change', () => { settings().hideHomeComposer = hideCheck.checked; save(); syncHomeComposerClass(); });
-        hideLabel.append(hideCheck, element('span', '', '首页隐藏底部输入栏（取消勾选可在首页用魔法棒）'));
-        const actionRow = element('div', 'jd-settings-actions');
-        actionRow.append(
-            button('打开书架', 'menu_button jd-settings-btn', openShelf, '在当前页面以弹窗方式打开角色书架（适合对话中途速切角色）'),
-            button('外观设置', 'menu_button jd-settings-btn jd-appearance-open', openAppearanceDialog, '调整每行卡片数量、圆角、右上角按钮与卡片信息显示'),
-            button('版本与更新', 'menu_button jd-settings-btn jd-version-open', showVersionManager, '检查书架更新或一键回退历史版本'),
-        );
-        content.append(
-            label,
-            hideLabel,
-            actionRow,
-            element('small', 'jd-settings-note', '提示：勾上方开关即可用书架接管首页；对话中途点「打开书架」可弹窗速切角色，点「外观设置」可随时调整卡片大小、圆角与右上角按钮。'),
-        );
         drawer.append(header, content); panel.append(drawer); host.append(panel);
     }
+    renderSettingsDrawer();
     updateEnabledUi();
 }
 export function onEnable() {
     if (enabledRuntime) return;
     enabledRuntime = true;
+    syncActiveLang(settings().language);
     registerControlModule();
     const context = ctx(); const types = context.eventTypes || context.event_types;
     const subscribe = (type, fn) => { if (type) { context.eventSource.on(type, fn); listeners.push([type, fn]); } };
@@ -2476,5 +2668,6 @@ export function onDisable() {
     unmountHome(); document.querySelectorAll('.jd-shelf-dialog[open]').forEach(d => d.close());
     document.getElementById('jd-bookshelf-open')?.remove(); document.getElementById('jd-bookshelf-settings')?.remove();
     document.getElementById('jd-bookshelf-return')?.remove();
+    try { delete document.documentElement?.dataset?.jdLang; } catch {}
 }
 onEnable();

@@ -1,12 +1,13 @@
 /* Explicit, user-triggered release switching. No startup polling or automatic installs. */
-export const BOOKSHELF_VERSION = '1.5.23';
+import { t } from './i18n.js';
+export const BOOKSHELF_VERSION = '1.6.0';
 export const BOOKSHELF_ID = 'jingdu-bookshelf';
 export const BOOKSHELF_SCRIPT_ID = 'dfe86938-8c9f-461a-b382-75b047b26ff2';
 export const SETTINGS_SCHEMA = 1;
 export const DEFAULT_REPOSITORY = 'https://github.com/ayan-atelier/yantai-bookshelf';
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 export function compareVersions(a, b) {
-    if (!VERSION_PATTERN.test(a) || !VERSION_PATTERN.test(b)) throw new Error('版本号格式无效。');
+    if (!VERSION_PATTERN.test(a) || !VERSION_PATTERN.test(b)) throw new Error(t('version.errFormat'));
     const x = a.split('.').map(Number), y = b.split('.').map(Number);
     for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
     return 0;
@@ -14,22 +15,22 @@ export function compareVersions(a, b) {
 export function repositoryURL(value) {
     if (!value) return '';
     let parsed;
-    try { parsed = new URL(String(value).trim()); } catch { throw new Error('请填写完整的 GitHub 仓库网址。'); }
+    try { parsed = new URL(String(value).trim()); } catch { throw new Error(t('version.errRepoUrl')); }
     const match = parsed.pathname.match(/^\/([a-zA-Z0-9-]+)\/([a-zA-Z0-9_.-]+)\/?$/);
-    if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com' || parsed.port || parsed.username || parsed.password || parsed.search || parsed.hash || !match) throw new Error('请使用 https://github.com/作者/仓库名 这样的仓库网址。');
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com' || parsed.port || parsed.username || parsed.password || parsed.search || parsed.hash || !match) throw new Error(t('version.errRepoPattern'));
     const repo = match[2].replace(/\.git$/, '');
-    if (!repo || repo === '.' || repo === '..') throw new Error('仓库名称无效。');
+    if (!repo || repo === '.' || repo === '..') throw new Error(t('version.errRepoName'));
     return `https://github.com/${match[1]}/${repo}`;
 }
 export function releaseCatalog(value) {
-    if (!value || value.schema !== 1 || value.extension !== BOOKSHELF_ID || !Array.isArray(value.releases) || value.releases.length > 100) throw new Error('这个仓库没有可识别的砚台书架版本清单。');
+    if (!value || value.schema !== 1 || value.extension !== BOOKSHELF_ID || !Array.isArray(value.releases) || value.releases.length > 100) throw new Error(t('version.errCatalog'));
     const seen = new Set();
     const releases = value.releases.map(release => {
-        if (!release || !VERSION_PATTERN.test(release.version) || seen.has(release.version) || release.branch !== `v${release.version}` || !Number.isSafeInteger(release.settings_schema) || !VERSION_PATTERN.test(release.minimum_client_version) || release.helper !== `releases/yantai-bookshelf-v${release.version}-helper.json` || !/^[a-f0-9]{64}$/.test(release.sha256)) throw new Error('版本清单不完整或包含重复版本，请等待作者修复。');
+        if (!release || !VERSION_PATTERN.test(release.version) || seen.has(release.version) || release.branch !== `v${release.version}` || !Number.isSafeInteger(release.settings_schema) || !VERSION_PATTERN.test(release.minimum_client_version) || release.helper !== `releases/yantai-bookshelf-v${release.version}-helper.json` || !/^[a-f0-9]{64}$/.test(release.sha256)) throw new Error(t('version.errCatalogEntries'));
         seen.add(release.version);
         return { ...release, notes: String(release.notes || '').slice(0, 4000) };
     }).sort((a, b) => compareVersions(b.version, a.version));
-    if (!releases.some(release => release.version === value.latest)) throw new Error('版本清单缺少最新版。');
+    if (!releases.some(release => release.version === value.latest)) throw new Error(t('version.errCatalogLatest'));
     return { latest: value.latest, releases };
 }
 // SHA-256 also works on ordinary HTTP/LAN hosts where SubtleCrypto is unavailable.
@@ -58,10 +59,10 @@ export function sha256(text) {
     return h.map(n => n.toString(16).padStart(8,'0')).join('');
 }
 export function validateHelper(text, release) {
-    if (text.length > 4_000_000 || sha256(text) !== release.sha256) throw new Error('下载文件校验失败，当前版本未被替换。');
+    if (text.length > 4_000_000 || sha256(text) !== release.sha256) throw new Error(t('version.errChecksum'));
     let script;
-    try { script = JSON.parse(text); } catch { throw new Error('下载的助手脚本不是有效 JSON。'); }
-    if (script.type !== 'script' || script.id !== BOOKSHELF_SCRIPT_ID || typeof script.content !== 'string' || !script.content.includes('jingdu.bookshelf.helper.runtime') || !String(script.name).includes(`V${release.version}`)) throw new Error('下载内容不是对应版本的砚台书架。');
+    try { script = JSON.parse(text); } catch { throw new Error(t('version.errHelperJson')); }
+    if (script.type !== 'script' || script.id !== BOOKSHELF_SCRIPT_ID || typeof script.content !== 'string' || !script.content.includes('jingdu.bookshelf.helper.runtime') || !String(script.name).includes(`V${release.version}`)) throw new Error(t('version.errHelperMismatch'));
     return script;
 }
 export function patchHelperTrees(trees, id, expectedContent, replacement) {
@@ -69,12 +70,12 @@ export function patchHelperTrees(trees, id, expectedContent, replacement) {
     const patch = script => {
         if (script.id !== id) return script;
         matches++;
-        if (script.type !== 'script' || script.content !== expectedContent) throw new Error('书架脚本已被其他操作修改，请重新检查版本。');
+        if (script.type !== 'script' || script.content !== expectedContent) throw new Error(t('version.errHelperModified'));
         // Keep identity, enable state, user data, buttons and every unrelated script.
         return { ...script, name: replacement.name, content: replacement.content, info: replacement.info };
     };
     const next = trees.map(tree => tree.type === 'folder' ? { ...tree, scripts: tree.scripts.map(patch) } : patch(tree));
-    if (matches !== 1) throw new Error('未能唯一定位正在运行的全局书架脚本，请检查是否重复安装。');
+    if (matches !== 1) throw new Error(t('version.errHelperDuplicate'));
     return next;
 }
 export function versionSnapshot(settings, version) {
@@ -90,7 +91,7 @@ export function createVersionManager({ settings, save, flush, context, moduleURL
         if (!s.updateState || typeof s.updateState !== 'object' || Array.isArray(s.updateState)) s.updateState = {};
         return s.updateState;
     };
-    const checkAlive = () => { if (disposed) throw new Error('书架已关闭，请重新打开。'); };
+    const checkAlive = () => { if (disposed) throw new Error(t('version.errClosed')); };
     const request = async (address, options = {}, mutating = false) => {
         checkAlive();
         const controller = new AbortController();
@@ -98,42 +99,42 @@ export function createVersionManager({ settings, save, flush, context, moduleURL
         const timer = setTimeout(() => controller.abort(), mutating ? 90000 : 30000);
         try {
             const response = await fetcher(address, { ...options, signal: controller.signal });
-            if (!response.ok) throw new Error(response.status === 403 ? '没有修改此扩展的权限，请由酒馆管理员操作。' : `请求失败（${response.status}），请检查网络和仓库发布状态。`);
+            if (!response.ok) throw new Error(response.status === 403 ? t('version.errForbidden') : t('version.errRequest', { status: response.status }));
             return await response.text();
         } catch (error) {
-            if (error.name === 'AbortError') throw new Error(mutating ? '版本切换尚未确认完成，请刷新后查看版本号，不要连续重试。' : '检查超时或已取消，请稍后重试。');
+            if (error.name === 'AbortError') throw new Error(mutating ? t('version.errMutateAbort') : t('version.errReadAbort'));
             throw error;
         } finally { clearTimeout(timer); readControllers.delete(controller); }
     };
     const json = async (address, options, mutating = false) => {
         const text = await request(address, options, mutating);
-        try { return text ? JSON.parse(text) : null; } catch { throw new Error('服务器返回内容无法识别，请稍后重试。'); }
+        try { return text ? JSON.parse(text) : null; } catch { throw new Error(t('version.errBadJson')); }
     };
     const native = async (route, install, extra = {}, mutating = false) => json(new URL(`api/extensions/${route}`, apiRoot).href, { method: 'POST', headers: context().getRequestHeaders(), body: JSON.stringify({ extensionName: install.extensionName, global: install.global, ...extra }) }, mutating);
     const remoteText = (repo, path) => request(`https://raw.githubusercontent.com/${repo.slice('https://github.com/'.length)}/main/${path}`, { credentials: 'omit', cache: 'no-store', redirect: 'error' });
-    const remoteJSON = async (repo, path) => { try { return JSON.parse(await remoteText(repo, path)); } catch (error) { if (error instanceof SyntaxError) throw new Error('仓库中的版本清单不是有效 JSON。'); throw error; } };
+    const remoteJSON = async (repo, path) => { try { return JSON.parse(await remoteText(repo, path)); } catch (error) { if (error instanceof SyntaxError) throw new Error(t('version.errRemoteJson')); throw error; } };
     const helperAPI = () => {
         const api = globalThis.TavernHelper;
-        if (!api?.getScriptTrees || !api?.updateScriptTreesWith) throw new Error('请先更新酒馆助手；当前版本缺少脚本更新接口。');
+        if (!api?.getScriptTrees || !api?.updateScriptTreesWith) throw new Error(t('version.errHelperApi'));
         return api;
     };
     const currentHelper = () => {
         const trees = helperAPI().getScriptTrees({ type: 'global' });
         const matches = trees.flatMap(tree => tree.type === 'folder' ? tree.scripts : [tree]).filter(script => script.id === helperId);
-        if (matches.length !== 1 || matches[0].type !== 'script') throw new Error('未找到唯一的全局书架脚本，请确认只启用了一份。');
+        if (matches.length !== 1 || matches[0].type !== 'script') throw new Error(t('version.errHelperMissing'));
         return matches[0];
     };
     const resolveInstall = async () => {
         if (!moduleURL) return { mode: 'helper', script: currentHelper(), repository: repositoryURL(state().repository || DEFAULT_REPOSITORY) };
         const match = new URL(moduleURL).pathname.match(/\/scripts\/extensions\/third-party\/([^/]+)\//);
-        if (!match) throw new Error('无法识别扩展安装目录。请通过酒馆的“安装扩展”使用仓库网址安装。');
+        if (!match) throw new Error(t('version.errInstallDir'));
         const extensionName = decodeURIComponent(match[1]);
         const discovered = await json(new URL('api/extensions/discover', apiRoot).href, { headers: context().getRequestHeaders() });
         const found = Array.isArray(discovered) && discovered.find(item => item.name === `third-party/${extensionName}` && ['local','global'].includes(item.type));
-        if (!found) throw new Error('找不到当前书架的安装位置，请刷新酒馆后重试。');
+        if (!found) throw new Error(t('version.errInstallNotFound'));
         const install = { mode: 'native', extensionName, global: found.type === 'global' };
         const version = await native('version', install);
-        if (!version?.remoteUrl || !version.currentCommitHash) throw new Error('这份书架是解压安装的。在线更新需要先改用仓库网址安装，原书架设置可以保留。');
+        if (!version?.remoteUrl || !version.currentCommitHash) throw new Error(t('version.errZipInstall'));
         return { ...install, ...version, repository: repositoryURL(version.remoteUrl) };
     };
     const compatible = release => {
@@ -145,23 +146,23 @@ export function createVersionManager({ settings, save, flush, context, moduleURL
         get mode() { return moduleURL ? 'native' : 'helper'; },
         get repository() { return state().repository || DEFAULT_REPOSITORY; },
         setRepository(value) {
-            if (busy) throw new Error('请等待当前检查结束。');
+            if (busy) throw new Error(t('version.errWaitCheck'));
             const repo = repositoryURL(value); state().repository = repo; save(); return repo;
         },
         async check() {
-            if (busy) throw new Error('正在处理版本，请稍候。');
-            if (reloadNeeded) throw new Error('版本已切换，请先刷新酒馆。');
+            if (busy) throw new Error(t('version.errBusy'));
+            if (reloadNeeded) throw new Error(t('version.errReloadFirst'));
             busy = true;
             try {
                 const install = await resolveInstall();
-                if (!install.repository) throw new Error('尚未设置发布仓库。作者完成 GitHub 发布后，填入仓库网址即可检查更新。');
+                if (!install.repository) throw new Error(t('version.errNoRepo'));
                 const client = await json(new URL('version', apiRoot).href, { cache: 'no-store' });
                 clientVersion = String(client?.pkgVersion || '').match(/\d+\.\d+\.\d+/)?.[0] || '';
-                if (!clientVersion) throw new Error('无法确认酒馆版本，暂不提供版本切换。');
+                if (!clientVersion) throw new Error(t('version.errNoClientVer'));
                 const catalog = releaseCatalog(await remoteJSON(install.repository, 'versions.json'));
                 if (install.mode === 'native') {
                     install.branches = await native('branches', install);
-                    if (!Array.isArray(install.branches)) throw new Error('当前酒馆未返回可切换版本，请先更新酒馆。');
+                    if (!Array.isArray(install.branches)) throw new Error(t('version.errNoBranches'));
                 }
                 checkAlive();
                 const available = catalog.releases.filter(release => compatible(release) && (install.mode === 'helper' || install.branches.some(branch => branch.name === `origin/${release.branch}`)));
@@ -171,15 +172,15 @@ export function createVersionManager({ settings, save, flush, context, moduleURL
             } finally { busy = false; }
         },
         async apply(checked, target) {
-            if (busy) throw new Error('正在处理版本，请稍候。');
-            if (reloadNeeded) throw new Error('版本已切换，请先刷新酒馆。');
+            if (busy) throw new Error(t('version.errBusy'));
+            if (reloadNeeded) throw new Error(t('version.errReloadFirst'));
             checkAlive();
-            if (!checked || Date.now() - checked.checkedAt > 10 * 60 * 1000 || ![checked.latest, checked.previous].includes(target) || !target || !compatible(target)) throw new Error('版本信息已过期或不兼容，请重新检查。');
+            if (!checked || Date.now() - checked.checkedAt > 10 * 60 * 1000 || ![checked.latest, checked.previous].includes(target) || !target || !compatible(target)) throw new Error(t('version.errExpired'));
             busy = true;
             let mutationStarted = false;
             try {
                 const install = await resolveInstall();
-                if (install.repository !== checked.install.repository || install.mode !== checked.install.mode || (install.mode === 'native' && (install.currentCommitHash !== checked.install.currentCommitHash || install.currentBranchName !== checked.install.currentBranchName))) throw new Error('安装来源或当前版本发生变化，请重新检查。');
+                if (install.repository !== checked.install.repository || install.mode !== checked.install.mode || (install.mode === 'native' && (install.currentCommitHash !== checked.install.currentCommitHash || install.currentBranchName !== checked.install.currentBranchName))) throw new Error(t('version.errSourceChanged'));
                 let replacement;
                 if (install.mode === 'helper') replacement = validateHelper(await remoteText(install.repository, target.helper), target);
                 checkAlive();
@@ -196,17 +197,17 @@ export function createVersionManager({ settings, save, flush, context, moduleURL
                         native('version', install),
                     ]);
                     const expected = checked.install.branches.find(branch => branch.name === `origin/${target.branch}`);
-                    if (manifest?.version !== target.version || actual?.currentBranchName !== target.branch || !actual?.currentCommitHash?.startsWith(expected.commit)) throw new Error('切换后的版本未能通过核对，请刷新后检查扩展版本。');
+                    if (manifest?.version !== target.version || actual?.currentBranchName !== target.branch || !actual?.currentCommitHash?.startsWith(expected.commit)) throw new Error(t('version.errVerifyFailed'));
                 } else {
                     mutationStarted = true;
                     helperAPI().updateScriptTreesWith(trees => patchHelperTrees(trees, helperId, install.script.content, replacement), { type: 'global' });
-                    if (currentHelper().content !== replacement.content) throw new Error('助手脚本未能通过写入核对。');
+                    if (currentHelper().content !== replacement.content) throw new Error(t('version.errHelperWriteVerify'));
                 }
                 const s = state(); s.repository = install.repository; s.previousVersion = currentVersion; s.chosenVersion = target.version;
                 save(); await flush(); reloadNeeded = true;
                 return target.version;
             } catch (error) {
-                if (mutationStarted) { reloadNeeded = true; throw new Error(`${error.message} 请刷新酒馆确认当前版本；书架设置备份已保留。`); }
+                if (mutationStarted) { reloadNeeded = true; throw new Error(t('version.errMutationSuffix', { message: error.message })); }
                 throw error;
             } finally { busy = false; }
         },
