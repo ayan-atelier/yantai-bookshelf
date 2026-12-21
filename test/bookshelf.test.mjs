@@ -25,7 +25,7 @@ import {
     normalizeSort,
 } from '../core.js';
 import { saveFolder, moveCards, reorderFolder } from '../organizer.js';
-import { BOOKSHELF_VERSION, compareVersions, repositoryURL } from '../versions.js';
+import { BOOKSHELF_VERSION, compareVersions, repositoryURL, releaseCatalog, validateHelper } from '../versions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -151,5 +151,18 @@ test('runtime JS modules keep single-line imports for build_helper.mjs compatibi
                 assert.match(line, /;\s*$/, `${rel}:${idx + 1} must be a single-line import for build_helper.mjs`);
             }
         });
+    }
+});
+
+test('versions.json catalog and all release helper bundles pass integrity checks', () => {
+    const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'versions.json'), 'utf8'));
+    const catalog = releaseCatalog(raw);
+    assert.equal(catalog.latest, BOOKSHELF_VERSION);
+    for (const release of catalog.releases) {
+        const helperPath = path.join(ROOT, release.helper);
+        assert.ok(fs.existsSync(helperPath), `Missing helper bundle: ${release.helper}`);
+        const rawText = fs.readFileSync(helperPath, 'utf8');
+        const text = process.platform === 'win32' ? rawText.replace(/\r\n/g, '\n') : rawText;
+        validateHelper(text, release);
     }
 });

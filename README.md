@@ -91,6 +91,12 @@ git clone https://github.com/ayan-atelier/yantai-bookshelf.git
 - **Organize on mobile:** Long-press any character card for 0.5 seconds (or tap **Organize**) to enter multi-select mode with a sticky action bar for moving or batch-deleting characters.
 - **Keep the bottom composer on Home:** Uncheck *"Hide bottom composer on home screen"* inside **Extensions → Bookshelf — Character Gallery** if you prefer keeping the wand menu visible on the home screen.
 
+## Privacy & Network
+
+- **Zero startup or background requests:** Bookshelf makes no external network requests when SillyTavern loads or while you browse your gallery, folders, or archives.
+- **Opt-in update check only:** If you explicitly click **Check for updates** inside the Extensions drawer, Bookshelf reads `versions.json` from `raw.githubusercontent.com` (`credentials: 'omit'`, no user data sent).
+- **Local storage only:** Settings, custom folder labels, and display-only chat aliases live inside SillyTavern's `extension_settings`; thumbnail cache stays in your browser's local IndexedDB.
+
 ## Development & Tests
 
 Zero build step required. Run the unit tests and headless Chromium smoke checks directly with Node.js (v20+):

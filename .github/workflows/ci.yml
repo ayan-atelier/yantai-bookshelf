@@ -1,0 +1,31 @@
+name: Bookshelf CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bookshelf-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JS syntax
+        run: |
+          for f in index.js core.js organizer.js layout.js cover-cache.js versions.js version-ui.js i18n.js locales/en.js locales/zh.js; do
+            node --check "$f"
+          done
+      - name: Run unit & release catalog tests
+        run: node --test test/bookshelf.test.mjs
