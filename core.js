@@ -55,6 +55,7 @@ export const tagFromScope = scope => {
     try { return decodeURIComponent(scope.slice(TAG_SCOPE_PREFIX.length)); } catch { return ''; }
 };
 export const fileStem = name => String(name ?? '').replace(/\.jsonl$/i, '');
+export const avatarStem = name => String(name ?? '').trim().replace(/\.[^/.]+$/, '');
 export const entityKey = (kind, id) => `${kind}:${id}`;
 export const aliasKey = (key, name) => JSON.stringify([key, fileStem(name)]);
 export const bounded = (value, fallback = 50) => Number.isFinite(Number(value)) ? Math.max(0, Math.min(100, Number(value))) : fallback;
@@ -529,4 +530,118 @@ export async function deleteNativeChat({ context, entity, filename, api, groups,
     if (remaining.some(row => row.name === filename)) throw new Error(t('err.deleteStillExists'));
     if (!confirmed || failure) throw new Error(t('err.deletePartial'));
     return { files: remaining, closedCurrent: active };
+}
+
+export function extractCharacterPrimaryWorld(charObj) {
+    return String(charObj?.data?.extensions?.world || charObj?.extensions?.world || '').trim();
+}
+
+export function classifyExclusiveWorldBooks({
+    targetAvatars = [],
+    characters = [],
+    extraWorldByAvatar = null,
+    charLore = [],
+    globalSelected = [],
+    knownNames = [],
+} = {}) {
+    const deletingAvatars = new Set();
+    const deletingStems = new Set();
+    for (const raw of Array.isArray(targetAvatars) ? targetAvatars : []) {
+        const clean = String(raw || '').trim();
+        if (!clean) continue;
+        deletingAvatars.add(clean);
+        const stem = avatarStem(clean);
+        if (stem) deletingStems.add(stem);
+    }
+    if (!deletingAvatars.size) {
+        return { exclusiveBooks: [], sharedBooks: [], missingCandidates: [] };
+    }
+
+    const list = Array.isArray(characters) ? characters : [];
+    const loreList = Array.isArray(charLore) ? charLore : [];
+    const candidateBooks = [];
+    const seenCandidates = new Set();
+    const pushCandidate = raw => {
+        const clean = String(raw || '').trim();
+        if (!clean || seenCandidates.has(clean)) return;
+        seenCandidates.add(clean);
+        candidateBooks.push(clean);
+    };
+
+    for (const ch of list) {
+        if (!ch) continue;
+        const av = String(ch.avatar || '').trim();
+        if (!av || !deletingAvatars.has(av)) continue;
+        pushCandidate(extractCharacterPrimaryWorld(ch));
+    }
+    if (extraWorldByAvatar && typeof extraWorldByAvatar.get === 'function') {
+        for (const av of deletingAvatars) {
+            pushCandidate(extraWorldByAvatar.get(av));
+        }
+    } else if (extraWorldByAvatar && typeof extraWorldByAvatar === 'object') {
+        for (const av of deletingAvatars) {
+            pushCandidate(extraWorldByAvatar[av]);
+        }
+    }
+    for (const entry of loreList) {
+        if (!entry || typeof entry.name !== 'string') continue;
+        const entryName = entry.name.trim();
+        if (!entryName) continue;
+        if (!deletingAvatars.has(entryName) && !deletingStems.has(entryName)) continue;
+        for (const book of Array.isArray(entry.extraBooks) ? entry.extraBooks : []) {
+            pushCandidate(book);
+        }
+    }
+
+    if (!candidateBooks.length) {
+        return { exclusiveBooks: [], sharedBooks: [], missingCandidates: [] };
+    }
+
+    const knownSet = new Set();
+    for (const name of Array.isArray(knownNames) ? knownNames : []) {
+        const clean = String(name || '').trim();
+        if (clean) knownSet.add(clean);
+    }
+
+    const survivingPrimary = new Set();
+    for (const ch of list) {
+        if (!ch) continue;
+        const av = String(ch.avatar || '').trim();
+        if (deletingAvatars.has(av)) continue;
+        const w = extractCharacterPrimaryWorld(ch);
+        if (w) survivingPrimary.add(w);
+    }
+
+    const survivingExtra = new Set();
+    for (const entry of loreList) {
+        if (!entry || typeof entry.name !== 'string') continue;
+        const entryName = entry.name.trim();
+        if (!entryName || deletingAvatars.has(entryName) || deletingStems.has(entryName)) continue;
+        for (const book of Array.isArray(entry.extraBooks) ? entry.extraBooks : []) {
+            const clean = String(book || '').trim();
+            if (clean) survivingExtra.add(clean);
+        }
+    }
+
+    const globalSet = new Set();
+    for (const book of Array.isArray(globalSelected) ? globalSelected : []) {
+        const clean = String(book || '').trim();
+        if (clean) globalSet.add(clean);
+    }
+
+    const exclusiveBooks = [];
+    const sharedBooks = [];
+    const missingCandidates = [];
+    for (const book of candidateBooks) {
+        if (knownSet.size > 0 && !knownSet.has(book)) {
+            missingCandidates.push(book);
+            continue;
+        }
+        if (survivingPrimary.has(book) || survivingExtra.has(book) || globalSet.has(book)) {
+            sharedBooks.push(book);
+        } else {
+            exclusiveBooks.push(book);
+        }
+    }
+    return { exclusiveBooks, sharedBooks, missingCandidates };
 }

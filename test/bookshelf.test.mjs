@@ -18,6 +18,9 @@ import {
 import {
     DEFAULT_APPEARANCE,
     normalizeAppearance,
+    avatarStem,
+    extractCharacterPrimaryWorld,
+    classifyExclusiveWorldBooks,
     displayChatName,
     entitiesFromContext,
     filterEntities,
@@ -137,8 +140,75 @@ test('normalizeAppearance, organizer errors, and versions helpers behave cleanly
     const entities = new Map([['char:a.png', { key: 'char:a.png', assistant: false }]]);
     assert.equal(moveCards(s, ['char:a.png'], id1, entities), 1);
 
+    assert.equal(compareVersions('1.6.1', '1.6.0'), 1);
     assert.equal(compareVersions('1.6.0', '1.5.23'), 1);
     assert.equal(repositoryURL('https://github.com/ayan-atelier/yantai-bookshelf.git'), 'https://github.com/ayan-atelier/yantai-bookshelf');
+});
+
+test('classifyExclusiveWorldBooks handles primary, extra charLore, shallow fallback, and shared guards', () => {
+    assert.equal(avatarStem('大辰辰皇 V6.png'), '大辰辰皇 V6');
+    assert.equal(avatarStem('hero.card.webp'), 'hero.card');
+    assert.equal(extractCharacterPrimaryWorld({ data: { extensions: { world: '主书 A' } } }), '主书 A');
+    assert.equal(extractCharacterPrimaryWorld({ extensions: { world: '旧版主书' } }), '旧版主书');
+
+    const characters = [
+        { avatar: '大辰辰皇 V6.png', data: { extensions: { world: '大辰主书' } } },
+        { avatar: '综漫东京.png', shallow: true, data: { extensions: {} } },
+        { avatar: '配角卡.png', data: { extensions: { world: '公共主书' } } },
+    ];
+    const charLore = [
+        { name: '大辰辰皇 V6', extraBooks: ['大辰主书', '大辰附加书'] },
+        { name: '综漫东京', extraBooks: ['综漫附加书', '共享附加书'] },
+        { name: '配角卡', extraBooks: ['共享附加书'] },
+    ];
+    const knownNames = ['大辰主书', '大辰附加书', '综漫主书', '综漫附加书', '共享附加书', '公共主书', '全局书'];
+
+    // Single card whose own charLore also lists its primary book + an exclusive extra book
+    const singleDiag = classifyExclusiveWorldBooks({
+        targetAvatars: ['大辰辰皇 V6.png'],
+        characters,
+        charLore,
+        globalSelected: ['全局书'],
+        knownNames,
+    });
+    assert.deepEqual(singleDiag.exclusiveBooks, ['大辰主书', '大辰附加书']);
+    assert.deepEqual(singleDiag.sharedBooks, []);
+    assert.deepEqual(singleDiag.missingCandidates, []);
+
+    // Shallow card missing world in characters[] resolved via extraWorldByAvatar + charLore extraBooks
+    const shallowDiag = classifyExclusiveWorldBooks({
+        targetAvatars: ['综漫东京.png'],
+        characters,
+        extraWorldByAvatar: new Map([['综漫东京.png', '综漫主书']]),
+        charLore,
+        globalSelected: ['全局书'],
+        knownNames,
+    });
+    assert.deepEqual(shallowDiag.exclusiveBooks, ['综漫主书', '综漫附加书']);
+    assert.deepEqual(shallowDiag.sharedBooks, ['共享附加书']);
+
+    // Batch delete including BOTH cards sharing 共享附加书 makes it exclusive!
+    const batchDiag = classifyExclusiveWorldBooks({
+        targetAvatars: ['综漫东京.png', '配角卡.png'],
+        characters,
+        extraWorldByAvatar: new Map([['综漫东京.png', '综漫主书']]),
+        charLore,
+        globalSelected: ['全局书'],
+        knownNames,
+    });
+    assert.deepEqual(batchDiag.exclusiveBooks, ['公共主书', '综漫主书', '综漫附加书', '共享附加书']);
+    assert.deepEqual(batchDiag.sharedBooks, []);
+
+    // Stale knownNames reports missingCandidates so caller can trigger updateWorldInfoList()
+    const staleDiag = classifyExclusiveWorldBooks({
+        targetAvatars: ['大辰辰皇 V6.png'],
+        characters,
+        charLore: [],
+        globalSelected: [],
+        knownNames: ['别的世界书'],
+    });
+    assert.deepEqual(staleDiag.exclusiveBooks, []);
+    assert.deepEqual(staleDiag.missingCandidates, ['大辰主书']);
 });
 
 test('runtime JS modules keep single-line imports for build_helper.mjs compatibility', () => {

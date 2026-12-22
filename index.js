@@ -1,4 +1,4 @@
-import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTION_IDS, getSortLabel, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches } from './core.js';
+import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, avatarStem, extractCharacterPrimaryWorld, classifyExclusiveWorldBooks, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTION_IDS, getSortLabel, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches } from './core.js';
 import { pageSize, pageWindow, filterFolder, attachOrganizer, shelfView, rememberShelfView } from './organizer.js';
 import { BOOKSHELF_VERSION, DEFAULT_REPOSITORY, createVersionManager } from './versions.js';
 import { openVersionDialog } from './version-ui.js';
@@ -232,7 +232,14 @@ function report(message) {
 const loadWelcome = () => welcomeModule ||= import(new URL('scripts/welcome-screen.js', appRoot).href);
 const loadCore = () => coreModule ||= import(new URL('script.js', appRoot).href);
 const loadGroups = () => groupModule ||= import(new URL('scripts/group-chats.js', appRoot).href);
-const loadWorldInfo = () => worldInfoModule ||= import(new URL('scripts/world-info.js', appRoot).href).catch(() => null);
+const loadWorldInfo = () => {
+    if (worldInfoModule) return worldInfoModule;
+    worldInfoModule = import(new URL('scripts/world-info.js', appRoot).href).catch(() => {
+        worldInfoModule = null;
+        return null;
+    });
+    return worldInfoModule;
+};
 
 async function saveConfirmedSettings() {
     const api = await loadCore(), context = ctx(), types = context.eventTypes || context.event_types;
@@ -889,81 +896,136 @@ function escapeHtmlText(value) {
         .replace(/"/g, '&quot;');
 }
 
-async function inspectExclusivePrimaryWorldBook(entity, c, api, wiMod) {
-    const empty = { worldName: '', exists: false, exclusive: false };
-    if (!c || !entity || entity.kind !== 'char') return empty;
-    const list = Array.isArray(c.characters) ? c.characters : [];
-    const chid = list.findIndex(item => item && item.avatar === entity.id);
-    if (chid >= 0 && list[chid]?.shallow && list[chid]?.data?.extensions === undefined && typeof api?.unshallowCharacter === 'function') {
-        await api.unshallowCharacter(chid).catch(() => {});
-    }
-    const charObj = (chid >= 0 ? list[chid] : null) || charFor(entity);
-    const rawWorld = String(charObj?.data?.extensions?.world || '').trim();
-    if (!rawWorld) return empty;
-
+function collectKnownWorldNames(c, wiMod) {
     const knownNames = [];
+    const pushName = raw => {
+        const clean = typeof raw === 'string' ? raw.trim() : '';
+        if (clean && !knownNames.includes(clean)) knownNames.push(clean);
+    };
     if (Array.isArray(wiMod?.world_names)) {
-        for (const n of wiMod.world_names) {
-            const clean = typeof n === 'string' ? n.trim() : '';
-            if (clean && !knownNames.includes(clean)) knownNames.push(clean);
-        }
+        for (const n of wiMod.world_names) pushName(n);
     }
-    if (!knownNames.length && typeof c.getWorldInfoNames === 'function') {
+    if (typeof c?.getWorldInfoNames === 'function') {
         try {
-            for (const n of c.getWorldInfoNames() || []) {
-                const clean = typeof n === 'string' ? n.trim() : '';
-                if (clean && !knownNames.includes(clean)) knownNames.push(clean);
-            }
+            for (const n of c.getWorldInfoNames() || []) pushName(n);
         } catch {}
     }
-    if (!knownNames.length) {
-        const sel = document.getElementById('world_info') || document.getElementById('world_editor_select');
-        if (sel?.options) {
+    if (Array.isArray(c?.worldNames)) {
+        for (const n of c.worldNames) pushName(n);
+    }
+    if (typeof document !== 'undefined') {
+        for (const id of ['world_info', 'world_editor_select']) {
+            const sel = document.getElementById(id);
+            if (!sel?.options) continue;
             for (const opt of sel.options) {
                 const txt = String(opt?.textContent || '').trim();
-                if (opt?.value !== '' && txt && !knownNames.includes(txt)) knownNames.push(txt);
+                if (opt?.value !== '' && txt) pushName(txt);
             }
         }
     }
+    return knownNames;
+}
 
-    const exists = knownNames.length === 0 ? true : knownNames.includes(rawWorld);
-    if (!exists) return { worldName: rawWorld, exists: false, exclusive: false };
+function readHostCharLore(c, wiMod) {
+    if (Array.isArray(wiMod?.world_info?.charLore)) return wiMod.world_info.charLore;
+    if (Array.isArray(c?.worldInfo?.charLore)) return c.worldInfo.charLore;
+    return [];
+}
 
-    const sharedByOtherChar = list.some(
-        other => other && other.avatar !== entity.id && String(other?.data?.extensions?.world || '').trim() === rawWorld,
-    );
-    const selfStem = fileStem(entity.id);
-    const rawCharLore =
-        (Array.isArray(wiMod?.world_info?.charLore) && wiMod.world_info.charLore) ||
-        (Array.isArray(c.worldInfo?.charLore) && c.worldInfo.charLore) ||
-        [];
-    const sharedByExtraLore = rawCharLore.some(entry => {
-        if (!entry || typeof entry.name !== 'string') return false;
-        if (entry.name === selfStem || entry.name === entity.id) return false;
-        return Array.isArray(entry.extraBooks) && entry.extraBooks.some(b => String(b || '').trim() === rawWorld);
+function readHostGlobalSelectedWorlds(c, wiMod) {
+    if (Array.isArray(wiMod?.selected_world_info)) return wiMod.selected_world_info;
+    if (Array.isArray(c?.worldInfo?.globalSelect)) return c.worldInfo.globalSelect;
+    return [];
+}
+
+async function fetchCharacterPrimaryWorldFallback(avatar, c) {
+    const cleanAvatar = String(avatar || '').trim();
+    if (!cleanAvatar || !c || typeof c.getRequestHeaders !== 'function') return '';
+    try {
+        const res = await fetch(url('api/characters/get'), {
+            method: 'POST',
+            headers: c.getRequestHeaders(),
+            body: JSON.stringify({ avatar_url: cleanAvatar }),
+            cache: 'no-store',
+        });
+        if (!res.ok) return '';
+        const data = await res.json().catch(() => null);
+        return extractCharacterPrimaryWorld(data);
+    } catch {
+        return '';
+    }
+}
+
+async function inspectExclusiveWorldBooksForEntities(charEntities, c, api, wiMod) {
+    const targets = (Array.isArray(charEntities) ? charEntities : []).filter(e => e && e.kind === 'char' && e.id);
+    if (!c || !targets.length) {
+        return { exclusiveBooks: [], sharedBooks: [], extraWorldByAvatar: new Map() };
+    }
+
+    const extraWorldByAvatar = new Map();
+    const needServerFetch = [];
+
+    for (const entity of targets) {
+        const listNow = Array.isArray(c.characters) ? c.characters : [];
+        const chid = listNow.findIndex(item => item && item.avatar === entity.id);
+        if (chid >= 0 && listNow[chid]?.shallow && typeof api?.unshallowCharacter === 'function') {
+            await api.unshallowCharacter(chid).catch(() => {});
+        }
+        const refreshedList = Array.isArray(c.characters) ? c.characters : [];
+        const charObj = refreshedList.find(item => item && item.avatar === entity.id) || charFor(entity);
+        const primaryWorld = extractCharacterPrimaryWorld(charObj);
+        if (primaryWorld) {
+            extraWorldByAvatar.set(entity.id, primaryWorld);
+        } else {
+            needServerFetch.push(entity.id);
+        }
+    }
+
+    if (needServerFetch.length > 0) {
+        const concurrency = Math.min(4, needServerFetch.length);
+        let cursor = 0;
+        await Promise.all(Array.from({ length: concurrency }, async () => {
+            while (cursor < needServerFetch.length) {
+                const avatar = needServerFetch[cursor++];
+                const fallbackWorld = await fetchCharacterPrimaryWorldFallback(avatar, c);
+                if (fallbackWorld) extraWorldByAvatar.set(avatar, fallbackWorld);
+            }
+        }));
+    }
+
+    const runClassify = () => classifyExclusiveWorldBooks({
+        targetAvatars: targets.map(e => e.id),
+        characters: Array.isArray(c.characters) ? c.characters : [],
+        extraWorldByAvatar,
+        charLore: readHostCharLore(c, wiMod),
+        globalSelected: readHostGlobalSelectedWorlds(c, wiMod),
+        knownNames: collectKnownWorldNames(c, wiMod),
     });
-    const globalSelected =
-        (Array.isArray(wiMod?.selected_world_info) && wiMod.selected_world_info) ||
-        (Array.isArray(c.worldInfo?.globalSelect) && c.worldInfo.globalSelect) ||
-        [];
-    const isGlobal = globalSelected.some(b => String(b || '').trim() === rawWorld);
+
+    let diag = runClassify();
+    if (diag.missingCandidates.length > 0 && typeof wiMod?.updateWorldInfoList === 'function') {
+        await wiMod.updateWorldInfoList().catch(() => {});
+        diag = runClassify();
+    }
 
     return {
-        worldName: rawWorld,
-        exists: true,
-        exclusive: !sharedByOtherChar && !sharedByExtraLore && !isGlobal,
+        exclusiveBooks: diag.exclusiveBooks,
+        sharedBooks: diag.sharedBooks,
+        extraWorldByAvatar,
     };
 }
 
 function clearStaleHostCharacterFormAfterDelete(avatar = '', worldName = '') {
     const targetAvatar = String(avatar || '').trim();
-    const targetWorld = String(worldName || '').trim();
+    const targetWorlds = new Set(
+        (Array.isArray(worldName) ? worldName : [worldName]).map(v => String(v || '').trim()).filter(Boolean),
+    );
     const avatarEl = document.getElementById('avatar_url_pole');
     const worldEl = document.getElementById('character_world');
     const curAvatar = String(avatarEl?.value || '').trim();
     const curWorld = String(worldEl?.value || '').trim();
     const matchedAvatar = Boolean(targetAvatar && curAvatar === targetAvatar);
-    const matchedWorld = Boolean(targetWorld && curWorld === targetWorld);
+    const matchedWorld = Boolean(curWorld && targetWorlds.has(curWorld));
     if (worldEl && (matchedAvatar || matchedWorld)) {
         // 静默清空酒馆隐藏表单中已删角色残留的主世界书引用，避免后续删书或第三方 CHARACTER_DELETED 脚本触发 saveCharacterDebounced 复活紫色问号卡
         worldEl.value = '';
@@ -973,12 +1035,30 @@ function clearStaleHostCharacterFormAfterDelete(avatar = '', worldName = '') {
     }
 }
 
+function pruneWorldFromHostCharLore(target, c, wiMod) {
+    const cleanTarget = String(target || '').trim();
+    if (!cleanTarget) return;
+    const wiObj = wiMod?.world_info || c?.worldInfo;
+    if (!Array.isArray(wiObj?.charLore)) return;
+    let changed = false;
+    for (let i = wiObj.charLore.length - 1; i >= 0; i--) {
+        const entry = wiObj.charLore[i];
+        if (!Array.isArray(entry?.extraBooks) || !entry.extraBooks.includes(cleanTarget)) continue;
+        const next = entry.extraBooks.filter(name => String(name || '').trim() !== cleanTarget);
+        if (next.length === 0) wiObj.charLore.splice(i, 1);
+        else entry.extraBooks = next;
+        changed = true;
+    }
+    if (changed) c?.saveSettingsDebounced?.();
+}
+
 async function deleteExclusiveWorldBookSafe(worldName, c, wiMod) {
     const target = String(worldName || '').trim();
     if (!target) return false;
     clearStaleHostCharacterFormAfterDelete('', target);
-    // 若已被第三方脚本或原生删卡流程提前删掉，则直接视为已完成
+    // 若已被第三方脚本或原生删卡流程提前删掉，则清理残留附加绑定后直接视为已完成
     if (Array.isArray(wiMod?.world_names) && !wiMod.world_names.includes(target)) {
+        pruneWorldFromHostCharLore(target, c, wiMod);
         return true;
     }
     // 优先直调后端删除接口 + 轻量同步列表，避开酒馆原生 deleteWorldInfo() 触发 saveCharacterDebounced() 回调 /api/characters/edit 招魂重写已删角色卡
@@ -998,6 +1078,7 @@ async function deleteExclusiveWorldBookSafe(worldName, c, wiMod) {
                     c?.saveSettingsDebounced?.();
                 }
             }
+            pruneWorldFromHostCharLore(target, c, wiMod);
             if (typeof wiMod?.updateWorldInfoList === 'function') {
                 await wiMod.updateWorldInfoList().catch(() => {});
             } else if (Array.isArray(wiMod?.world_names)) {
@@ -1011,7 +1092,10 @@ async function deleteExclusiveWorldBookSafe(worldName, c, wiMod) {
         if (typeof wiMod?.deleteWorldInfo === 'function') {
             clearStaleHostCharacterFormAfterDelete('', target);
             const ok = await wiMod.deleteWorldInfo(target);
-            if (ok !== false) return true;
+            if (ok !== false) {
+                pruneWorldFromHostCharLore(target, c, wiMod);
+                return true;
+            }
         }
     } catch {}
     return false;
@@ -1037,15 +1121,22 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
         return;
     }
     const c = ctx();
-    const worldDiag = await inspectExclusivePrimaryWorldBook(entity, c, api, wiMod);
+    const worldDiag = await inspectExclusiveWorldBooksForEntities([entity], c, api, wiMod);
     const baseConfirmHtml = await templateModule.renderTemplateAsync('deleteConfirm');
     let confirmHtml = baseConfirmHtml;
-    if (worldDiag.exists) {
-        if (worldDiag.exclusive) {
-            confirmHtml += `<label for="jd_del_world_checkbox" class="checkbox_label justifyCenter" style="margin-top:8px;"><input type="checkbox" id="jd_del_world_checkbox" /><small>${escapeHtmlText(t('deleteChar.exclusiveWorldCheck', { world: worldDiag.worldName }))}</small></label>`;
-        } else {
-            confirmHtml += `<div style="margin-top:8px;font-size:12px;opacity:0.75;text-align:center;">${escapeHtmlText(t('deleteChar.sharedWorldNote', { world: worldDiag.worldName }))}</div>`;
-        }
+    if (worldDiag.exclusiveBooks.length === 1) {
+        confirmHtml += `<label for="jd_del_world_checkbox" class="checkbox_label justifyCenter" style="margin-top:8px;"><input type="checkbox" id="jd_del_world_checkbox" /><small>${escapeHtmlText(t('deleteChar.exclusiveWorldCheck', { world: worldDiag.exclusiveBooks[0] }))}</small></label>`;
+    } else if (worldDiag.exclusiveBooks.length > 1) {
+        const previewBooks = worldDiag.exclusiveBooks.slice(0, 3).map(n => t('batchDelete.bookQuote', { name: n })).join(t('batchDelete.listSep'));
+        const labelText = worldDiag.exclusiveBooks.length > 3
+            ? t('deleteChar.exclusiveWorldsCheckMore', { books: previewBooks, count: worldDiag.exclusiveBooks.length })
+            : t('deleteChar.exclusiveWorldsCheck', { books: previewBooks, count: worldDiag.exclusiveBooks.length });
+        confirmHtml += `<label for="jd_del_world_checkbox" class="checkbox_label justifyCenter" style="margin-top:8px;"><input type="checkbox" id="jd_del_world_checkbox" /><small>${escapeHtmlText(labelText)}</small></label>`;
+    }
+    if (worldDiag.sharedBooks.length === 1) {
+        confirmHtml += `<div style="margin-top:8px;font-size:12px;opacity:0.75;text-align:center;">${escapeHtmlText(t('deleteChar.sharedWorldNote', { world: worldDiag.sharedBooks[0] }))}</div>`;
+    } else if (worldDiag.sharedBooks.length > 1) {
+        confirmHtml += `<div style="margin-top:8px;font-size:12px;opacity:0.75;text-align:center;">${escapeHtmlText(t('deleteChar.sharedWorldsNote', { count: worldDiag.sharedBooks.length }))}</div>`;
     }
 
     let deleteChats = false;
@@ -1080,6 +1171,23 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
         save();
     };
 
+    const deleteSelectedExclusiveWorlds = async () => {
+        const deletedWorlds = [];
+        if (!deleteWorld || !worldDiag.exclusiveBooks.length) return deletedWorlds;
+        for (const bookName of worldDiag.exclusiveBooks) {
+            const ok = await deleteExclusiveWorldBookSafe(bookName, c, wiMod);
+            if (ok) deletedWorlds.push(bookName);
+        }
+        return deletedWorlds;
+    };
+    const formatDeleteToast = deletedWorlds => (
+        deletedWorlds.length === 1
+            ? t('deleteChar.deletedWithWorld', { world: deletedWorlds[0] })
+            : deletedWorlds.length > 1
+                ? t('deleteChar.deletedWithWorlds', { count: deletedWorlds.length })
+                : t('deleteChar.deleted')
+    );
+
     // 非当前正在聊的角色卡（含书架首页直接删卡）：直调后端删除接口，绝不走原生 deleteCharacter 里的 closeCurrentChat()，
     // 彻底避免清空 #chat、卸载书架 DOM、反复等待重载导致的卡顿和删卡后白屏问题。
     if (!isActiveCard) {
@@ -1100,10 +1208,11 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
                 cache: 'no-store',
             });
             if (!response.ok) throw new Error(t('deleteChar.httpError', { status: response.status }));
-            clearStaleHostCharacterFormAfterDelete(
-                entity.id,
-                worldDiag.worldName || deletedCharSnapshot?.data?.extensions?.world || '',
-            );
+            clearStaleHostCharacterFormAfterDelete(entity.id, [
+                ...worldDiag.exclusiveBooks,
+                extractCharacterPrimaryWorld(deletedCharSnapshot),
+                worldDiag.extraWorldByAvatar.get(entity.id) || '',
+            ]);
             if (c.tagMap && typeof c.tagMap === 'object' && entity.id in c.tagMap) {
                 delete c.tagMap[entity.id];
             }
@@ -1118,10 +1227,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
                     // ignore listener errors from third-party plugins
                 }
             }
-            let worldDeleted = false;
-            if (deleteWorld && worldDiag.exclusive && worldDiag.worldName) {
-                worldDeleted = await deleteExclusiveWorldBookSafe(worldDiag.worldName, c, wiMod);
-            }
+            const deletedWorlds = await deleteSelectedExclusiveWorlds();
             if (!hasSelection() && deletedChid >= 0 && Array.isArray(c.characters)) {
                 c.characters.splice(deletedChid, 1);
             }
@@ -1141,10 +1247,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
                 for (const shell of shells) shell.draw();
             }
             reconcileHome();
-            globalThis.toastr?.success(
-                worldDeleted ? t('deleteChar.deletedWithWorld', { world: worldDiag.worldName }) : t('deleteChar.deleted'),
-                t('brand.name'),
-            );
+            globalThis.toastr?.success(formatDeleteToast(deletedWorlds), t('brand.name'));
         } catch (error) {
             pendingHomeScrollAnchor = null;
             reconcileHome();
@@ -1165,11 +1268,11 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
     try {
         const deleted = await api.deleteCharacter(entity.id, { deleteChats });
         if (!deleted) throw new Error(t('deleteChar.busyError'));
-        clearStaleHostCharacterFormAfterDelete(entity.id, worldDiag.worldName || '');
-        let worldDeleted = false;
-        if (deleteWorld && worldDiag.exclusive && worldDiag.worldName) {
-            worldDeleted = await deleteExclusiveWorldBookSafe(worldDiag.worldName, c, wiMod);
-        }
+        clearStaleHostCharacterFormAfterDelete(entity.id, [
+            ...worldDiag.exclusiveBooks,
+            worldDiag.extraWorldByAvatar.get(entity.id) || '',
+        ]);
+        const deletedWorlds = await deleteSelectedExclusiveWorlds();
         preservingHomeDelete = false;
         dismissedHome = false;
         cleanupLocalBookshelfRefs();
@@ -1195,10 +1298,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
                 }
             }, delay);
         }
-        globalThis.toastr?.success(
-            worldDeleted ? t('deleteChar.deletedWithWorld', { world: worldDiag.worldName }) : t('deleteChar.deleted'),
-            t('brand.name'),
-        );
+        globalThis.toastr?.success(formatDeleteToast(deletedWorlds), t('brand.name'));
     } catch (error) {
         preservingHomeDelete = false;
         pendingHomeScrollAnchor = null;
@@ -1208,79 +1308,6 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
         preservingHomeDelete = false;
         setBusy(false);
     }
-}
-
-async function inspectExclusiveWorldBooksForBatch(charEntities, c, api, wiMod) {
-    const list = Array.isArray(c?.characters) ? c.characters : [];
-    const deletingAvatars = new Set(charEntities.map(e => e.id).filter(Boolean));
-    const deletingStems = new Set([...deletingAvatars].map(id => fileStem(id)));
-
-    const knownNames = [];
-    if (Array.isArray(wiMod?.world_names)) {
-        for (const n of wiMod.world_names) {
-            const clean = typeof n === 'string' ? n.trim() : '';
-            if (clean && !knownNames.includes(clean)) knownNames.push(clean);
-        }
-    }
-    if (!knownNames.length && typeof c?.getWorldInfoNames === 'function') {
-        try {
-            for (const n of c.getWorldInfoNames() || []) {
-                const clean = typeof n === 'string' ? n.trim() : '';
-                if (clean && !knownNames.includes(clean)) knownNames.push(clean);
-            }
-        } catch {}
-    }
-    if (!knownNames.length) {
-        const sel = document.getElementById('world_info') || document.getElementById('world_editor_select');
-        if (sel?.options) {
-            for (const opt of sel.options) {
-                const txt = String(opt?.textContent || '').trim();
-                if (opt?.value !== '' && txt && !knownNames.includes(txt)) knownNames.push(txt);
-            }
-        }
-    }
-
-    const rawCharLore =
-        (Array.isArray(wiMod?.world_info?.charLore) && wiMod.world_info.charLore) ||
-        (Array.isArray(c?.worldInfo?.charLore) && c.worldInfo.charLore) ||
-        [];
-    const globalSelected =
-        (Array.isArray(wiMod?.selected_world_info) && wiMod.selected_world_info) ||
-        (Array.isArray(c?.worldInfo?.globalSelect) && c.worldInfo.globalSelect) ||
-        [];
-
-    const candidateBooks = new Set();
-    for (const entity of charEntities) {
-        const chid = list.findIndex(item => item && item.avatar === entity.id);
-        if (chid >= 0 && list[chid]?.shallow && typeof api?.unshallowCharacter === 'function') {
-            await api.unshallowCharacter(chid).catch(() => {});
-        }
-        const charObj = (chid >= 0 ? list[chid] : null) || charFor(entity);
-        const rawWorld = String(charObj?.data?.extensions?.world || '').trim();
-        if (!rawWorld) continue;
-        if (knownNames.length > 0 && !knownNames.includes(rawWorld)) continue;
-        candidateBooks.add(rawWorld);
-    }
-
-    const exclusiveBooks = [];
-    const sharedBooks = [];
-    for (const bookName of candidateBooks) {
-        const sharedByRemainingChar = list.some(
-            other => other && !deletingAvatars.has(other.avatar) && String(other?.data?.extensions?.world || '').trim() === bookName,
-        );
-        const sharedByRemainingExtra = rawCharLore.some(entry => {
-            if (!entry || typeof entry.name !== 'string') return false;
-            if (deletingAvatars.has(entry.name) || deletingStems.has(entry.name)) return false;
-            return Array.isArray(entry.extraBooks) && entry.extraBooks.some(b => String(b || '').trim() === bookName);
-        });
-        const isGlobal = globalSelected.some(b => String(b || '').trim() === bookName);
-        if (!sharedByRemainingChar && !sharedByRemainingExtra && !isGlobal) {
-            exclusiveBooks.push(bookName);
-        } else {
-            sharedBooks.push(bookName);
-        }
-    }
-    return { exclusiveBooks, sharedBooks };
 }
 
 async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
@@ -1303,7 +1330,7 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
     }
 
     const c = ctx();
-    const { exclusiveBooks, sharedBooks } = await inspectExclusiveWorldBooksForBatch(charTargets, c, api, wiMod);
+    const { exclusiveBooks, sharedBooks, extraWorldByAvatar } = await inspectExclusiveWorldBooksForEntities(charTargets, c, api, wiMod);
 
     const { modal, body, notice } = dialog(t('batchDelete.title', { count: charTargets.length }));
     modal.classList.add('jd-delete-dialog');
@@ -1383,7 +1410,7 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
                         ? c.characters.findIndex(item => item && item.avatar === entity.id)
                         : -1;
                     const deletedCharSnapshot = (deletedChid >= 0 && c.characters?.[deletedChid]) || charFor(entity) || { avatar: entity.id, name: entity.name };
-                    const cardWorldName = String(deletedCharSnapshot?.data?.extensions?.world || '').trim();
+                    const cardWorldName = extractCharacterPrimaryWorld(deletedCharSnapshot) || extraWorldByAvatar.get(entity.id) || '';
 
                     if (isActiveCard && typeof api.deleteCharacter === 'function') {
                         if (wasOnHomeShelf) preservingHomeDelete = true;
@@ -1434,12 +1461,21 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
             let deletedWorldsCount = 0;
             if (deleteWorlds && succeeded.length > 0 && exclusiveBooks.length > 0) {
                 const succeededAvatars = new Set(succeeded.map(e => e.id));
+                const succeededStems = new Set([...succeededAvatars].map(id => avatarStem(id)).filter(Boolean));
                 const listNow = Array.isArray(c.characters) ? c.characters : [];
+                const charLoreNow = readHostCharLore(c, wiMod);
+                const globalNow = new Set(readHostGlobalSelectedWorlds(c, wiMod).map(b => String(b || '').trim()).filter(Boolean));
                 for (const bookName of exclusiveBooks) {
-                    const stillReferenced = listNow.some(
-                        ch => ch && !succeededAvatars.has(ch.avatar) && String(ch?.data?.extensions?.world || '').trim() === bookName,
+                    const stillByChar = listNow.some(
+                        ch => ch && !succeededAvatars.has(ch.avatar) && extractCharacterPrimaryWorld(ch) === bookName,
                     );
-                    if (stillReferenced) continue;
+                    const stillByExtra = charLoreNow.some(entry => {
+                        if (!entry || typeof entry.name !== 'string') return false;
+                        const cleanName = entry.name.trim();
+                        if (!cleanName || succeededAvatars.has(cleanName) || succeededStems.has(cleanName)) return false;
+                        return Array.isArray(entry.extraBooks) && entry.extraBooks.some(b => String(b || '').trim() === bookName);
+                    });
+                    if (stillByChar || stillByExtra || globalNow.has(bookName)) continue;
                     const ok = await deleteExclusiveWorldBookSafe(bookName, c, wiMod);
                     if (ok) deletedWorldsCount += 1;
                 }

@@ -28,6 +28,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { BOOKSHELF_VERSION } from '../versions.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -722,7 +723,7 @@ async function run() {
         assert.equal(settingsEn.open, true);
         assert.equal(settingsEn.title, 'Bookshelf Settings');
         assert.equal(settingsEn.ghHref, 'https://github.com/ayan-atelier/yantai-bookshelf');
-        assert.match(settingsEn.ghText, /v1\.6\.0 · GitHub/);
+        assert.equal(settingsEn.ghText, `v${BOOKSHELF_VERSION} · GitHub ↗`);
         assertNoCjkLeaks(settingsEn.text, 'Desktop EN settings dialog');
 
         if (screenshotDir) {

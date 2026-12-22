@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.0",
+  "latest": "1.6.1",
   "releases": [
+    {
+      "version": "1.6.1",
+      "branch": "v1.6.1",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.1-helper.json",
+      "sha256": "79935a3b07b27c1b6833442ae749ad6fd197c0ca2ad57df4ab6f408bf2bc8cc0",
+      "notes": "全面修复书架首页单张删卡与整理模式批量删卡时偶发不显示「同时删除专属世界书」勾选框的问题：① 修复浅加载角色卡在未点进卡片时未触发 unshallowCharacter、且补充直调 /api/characters/get 兜底读取真实绑定主世界书；② 新增完整支持角色附加世界书（world_info.charLore.extraBooks），并修复原先 fileStem 未去除 .png 后缀导致自身附加书被误判为「其他角色共享」的问题；③ 汇总多来源世界书名库并在缓存滞后时自动刷新列表一次，删除专属附加书时同步清理残留绑定记录，彻底无需再点进角色卡内才能连带删世界书。"
+    },
     {
       "version": "1.6.0",
       "branch": "v1.6.0",

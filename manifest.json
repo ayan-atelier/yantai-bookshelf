@@ -6,7 +6,7 @@
   "js": "index.js",
   "css": "style.css",
   "author": "Ayan Atelier",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "homePage": "https://github.com/ayan-atelier/yantai-bookshelf",
   "minimum_client_version": "1.14.0",
   "auto_update": true,
