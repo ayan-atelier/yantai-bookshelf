@@ -18,6 +18,8 @@ export const ZH_DICT = Object.freeze({
     'sort.ariaLabel': '角色排序',
     'sort.currentTitle': '当前排序：{label}',
     'sort.recent': '最近游玩',
+    'sort.chatSize': '聊天最多',
+    'sort.chatSizeAsc': '聊天最少',
     'sort.added': '最近添加',
     'sort.addedOldest': '最早添加',
     'sort.count': '存档最多',

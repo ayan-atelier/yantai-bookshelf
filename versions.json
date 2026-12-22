@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.1",
+  "latest": "1.6.2",
   "releases": [
+    {
+      "version": "1.6.2",
+      "branch": "v1.6.2",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.2-helper.json",
+      "sha256": "04525c8d14cdaf19cab90c9d0d84827ee086644c06374bdb82001461fc55830c",
+      "notes": "排序菜单新增与酒馆原生一致的「聊天最多 / 聊天最少」排序方式（直接按角色卡原生 `chat_size` 总聊天记录量即时排序，零额外请求），与按存档文件数排序的「存档最多」并存互补。"
+    },
     {
       "version": "1.6.1",
       "branch": "v1.6.1",

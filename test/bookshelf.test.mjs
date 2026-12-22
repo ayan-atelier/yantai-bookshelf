@@ -99,7 +99,11 @@ test('core helpers honor active language for display names, entities, and sortin
     assert.equal(displayChatName({ key: 'char:a.png', name: 'Elena' }, { name: '' }, {}), 'Untitled chat');
 
     const enEntities = entitiesFromContext({
-        characters: [{ avatar: 'z.png', name: 'Zara' }, { avatar: 'a.png', name: 'Aria' }],
+        characters: [
+            { avatar: 'z.png', name: 'Zara', chat_size: 50000 },
+            { avatar: 'a.png', name: 'Aria', chat_size: 200 },
+            { avatar: 'm.png', name: 'Mina', chat_size: 0 },
+        ],
         groups: [{ id: 'g1', name: '' }],
         tags: [],
         tagMap: {},
@@ -108,8 +112,13 @@ test('core helpers honor active language for display names, entities, and sortin
     assert.equal(enEntities.find(e => e.assistant)?.name, 'Assistant');
 
     const sortedEn = filterEntities(enEntities, '', 'all', { sort: 'name', pinned: [], favorites: {} });
-    assert.deepEqual(sortedEn.filter(e => e.kind === 'char').map(e => e.name), ['Aria', 'Zara']);
+    assert.deepEqual(sortedEn.filter(e => e.kind === 'char').map(e => e.name), ['Aria', 'Mina', 'Zara']);
     assert.equal(getSortOptions().find(([id]) => id === 'name')?.[1], 'Name (A–Z)');
+
+    const byChatDesc = filterEntities(enEntities, '', 'all', { sort: 'chatSize', pinned: [], favorites: {} });
+    assert.deepEqual(byChatDesc.filter(e => e.kind === 'char').map(e => e.name), ['Zara', 'Aria', 'Mina']);
+    const byChatAsc = filterEntities(enEntities, '', 'all', { sort: 'chatSizeAsc', pinned: [], favorites: {} });
+    assert.deepEqual(byChatAsc.filter(e => e.kind === 'char').map(e => e.name), ['Mina', 'Aria', 'Zara']);
 
     syncActiveLang('zh', { ignoreUrlOverride: true });
     assert.equal(displayChatName({ key: 'char:a.png', name: '林知夏' }, { name: '林知夏 - Branch #4' }, {}), '分支 4');

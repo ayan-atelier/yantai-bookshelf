@@ -59,9 +59,10 @@ export const avatarStem = name => String(name ?? '').trim().replace(/\.[^/.]+$/,
 export const entityKey = (kind, id) => `${kind}:${id}`;
 export const aliasKey = (key, name) => JSON.stringify([key, fileStem(name)]);
 export const bounded = (value, fallback = 50) => Number.isFinite(Number(value)) ? Math.max(0, Math.min(100, Number(value))) : fallback;
-export const SORT_OPTION_IDS = Object.freeze(['recent', 'added', 'addedOldest', 'count', 'name']);
+export const SORT_OPTION_IDS = Object.freeze(['recent', 'chatSize', 'chatSizeAsc', 'added', 'addedOldest', 'count', 'name']);
 export const SORT_OPTIONS = Object.freeze([
-    ['recent', '最近游玩'], ['added', '最近添加'], ['addedOldest', '最早添加'],
+    ['recent', '最近游玩'], ['chatSize', '聊天最多'], ['chatSizeAsc', '聊天最少'],
+    ['added', '最近添加'], ['addedOldest', '最早添加'],
     ['count', '存档最多'], ['name', '名称排序'],
 ]);
 export const getSortLabel = id => t(`sort.${id}`);
@@ -189,6 +190,7 @@ export function entitiesFromContext(ctx, assistantAvatar) {
             tags: [...new Set(mapped.map(tag => String(tag).trim()).filter(Boolean))],
             last: timestamp(c.date_last_chat),
             added: timestamp(c.date_added),
+            chatSize: Math.max(0, Number(c.chat_size) || 0),
             nativeFavorite: c.fav === true || c.fav === 'true' || c.data?.extensions?.fav === true,
             assistant: c.avatar === assistantAvatar,
         };
@@ -197,6 +199,7 @@ export function entitiesFromContext(ctx, assistantAvatar) {
         key: entityKey('group', g.id), kind: 'group', id: String(g.id), name: String(g.name || t('entity.groupFallback')),
         tags: [t('entity.groupTag')], last: timestamp(g.date_last_chat), nativeFavorite: !!g.fav,
         added: timestamp(g.date_added) || timestamp(g.id),
+        chatSize: Math.max(0, Number(g.chat_size) || 0),
         assistant: false, avatar: g.avatar_url,
     });
     if (!cards.some(card => card.assistant)) cards.push({
@@ -232,6 +235,11 @@ export function filterEntities(entities, query, filter, settings, counts = new M
         if (aPinned !== bPinned) return Number(bPinned) - Number(aPinned);
         if (aPinned && bPinned) return pins.get(a.key) - pins.get(b.key);
         if (sort === 'name') return compareCardNames(a.name, b.name) || a.key.localeCompare(b.key);
+        if (sort === 'chatSize' || sort === 'chatSizeAsc') {
+            const aSize = Math.max(0, Number(a.chatSize) || 0);
+            const bSize = Math.max(0, Number(b.chatSize) || 0);
+            if (aSize !== bSize) return sort === 'chatSize' ? bSize - aSize : aSize - bSize;
+        }
         if (sort === 'added' || sort === 'addedOldest') {
             const aTime = a.added || 0, bTime = b.added || 0;
             if (!!aTime !== !!bTime) return aTime ? -1 : 1;
