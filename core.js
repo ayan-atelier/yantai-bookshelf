@@ -653,3 +653,116 @@ export function classifyExclusiveWorldBooks({
     }
     return { exclusiveBooks, sharedBooks, missingCandidates };
 }
+
+/**
+ * Parse a CSS color string (#hex, rgb/rgba, CSS4 space syntax, or transparent) into { r, g, b, a }.
+ */
+export function parseCssColor(raw) {
+    if (typeof raw !== 'string') return null;
+    const s = raw.trim().toLowerCase();
+    if (!s) return null;
+    if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+
+    const hexMatch = s.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+    if (hexMatch) {
+        const h = hexMatch[1];
+        if (h.length === 3 || h.length === 4) {
+            return {
+                r: Number.parseInt(h[0] + h[0], 16),
+                g: Number.parseInt(h[1] + h[1], 16),
+                b: Number.parseInt(h[2] + h[2], 16),
+                a: h.length === 4 ? Number.parseInt(h[3] + h[3], 16) / 255 : 1,
+            };
+        }
+        return {
+            r: Number.parseInt(h.slice(0, 2), 16),
+            g: Number.parseInt(h.slice(2, 4), 16),
+            b: Number.parseInt(h.slice(4, 6), 16),
+            a: h.length === 8 ? Number.parseInt(h.slice(6, 8), 16) / 255 : 1,
+        };
+    }
+
+    const rgbMatch = s.match(
+        /^rgba?\(\s*([\d.]+%?)\s*[\s,]\s*([\d.]+%?)\s*[\s,]\s*([\d.]+%?)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/,
+    );
+    if (!rgbMatch) return null;
+    const ch = token => (
+        token.endsWith('%')
+            ? Math.min(255, Math.max(0, Math.round((Number.parseFloat(token) / 100) * 255)))
+            : Math.min(255, Math.max(0, Math.round(Number.parseFloat(token))))
+    );
+    const r = ch(rgbMatch[1]);
+    const g = ch(rgbMatch[2]);
+    const b = ch(rgbMatch[3]);
+    let a = 1;
+    if (rgbMatch[4] !== undefined) {
+        a = rgbMatch[4].endsWith('%') ? Number.parseFloat(rgbMatch[4]) / 100 : Number.parseFloat(rgbMatch[4]);
+        if (!Number.isFinite(a)) a = 1;
+        a = Math.min(1, Math.max(0, a));
+    }
+    return [r, g, b].every(Number.isFinite) ? { r, g, b, a } : null;
+}
+
+/**
+ * Guard bookshelf surfaces against dark-on-black or light-on-white theme mismatches
+ * (e.g. light themes / TauriTavern presets that set dark text while leaving --SmartThemeBlurTintColor black or transparent).
+ */
+export function resolveShelfSurfaceColors({ inkColor = '', panelColor = '', chatTintColor = '', borderColor = '', mutedColor = '' } = {}) {
+    const ink = parseCssColor(inkColor);
+    const panel = parseCssColor(panelColor);
+    const chat = parseCssColor(chatTintColor);
+    const border = parseCssColor(borderColor);
+    const muted = parseCssColor(mutedColor);
+    if (!ink || ink.a <= 0.25) return { overridden: false };
+
+    const lum = c => (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255;
+    const inkLum = lum(ink);
+    const inkIsDark = inkLum < 0.45;
+    const inkIsLight = inkLum >= 0.55;
+    if (!inkIsDark && !inkIsLight) return { overridden: false };
+
+    const panelAlpha = panel ? panel.a : 0;
+    const panelLum = panel ? lum(panel) : 0;
+
+    if (inkIsDark) {
+        const panelUnreadable = !panel || panelAlpha < 0.35 || panelLum < 0.58;
+        if (!panelUnreadable) return { overridden: false };
+        const useChat = Boolean(chat && chat.a >= 0.45 && lum(chat) >= 0.62);
+        const panelOut = useChat
+            ? `rgba(${chat.r}, ${chat.g}, ${chat.b}, 0.96)`
+            : 'rgba(247, 245, 240, 0.97)';
+        const insetOut = useChat
+            ? `rgba(${Math.max(0, chat.r - 12)}, ${Math.max(0, chat.g - 12)}, ${Math.max(0, chat.b - 12)}, 0.96)`
+            : 'rgba(236, 232, 224, 0.96)';
+        const borderUnreadable = !border || border.a < 0.12 || lum(border) > 0.85;
+        const mutedUnreadable = !muted || muted.a < 0.25 || lum(muted) > 0.72;
+        return {
+            overridden: true,
+            tone: 'light',
+            panel: panelOut,
+            inset: insetOut,
+            line: borderUnreadable ? 'rgba(35, 38, 46, 0.18)' : '',
+            muted: mutedUnreadable ? 'rgba(68, 72, 82, 0.78)' : '',
+        };
+    }
+
+    const panelUnreadable = !panel || panelAlpha < 0.35 || panelLum > 0.58;
+    if (!panelUnreadable) return { overridden: false };
+    const useChat = Boolean(chat && chat.a >= 0.45 && lum(chat) <= 0.42);
+    const panelOut = useChat
+        ? `rgba(${chat.r}, ${chat.g}, ${chat.b}, 0.96)`
+        : 'rgba(24, 26, 32, 0.96)';
+    const insetOut = useChat
+        ? `rgba(${Math.min(255, chat.r + 10)}, ${Math.min(255, chat.g + 10)}, ${Math.min(255, chat.b + 10)}, 0.96)`
+        : 'rgba(34, 37, 46, 0.96)';
+    const borderUnreadable = !border || border.a < 0.12 || lum(border) < 0.18;
+    const mutedUnreadable = !muted || muted.a < 0.25 || lum(muted) < 0.32;
+    return {
+        overridden: true,
+        tone: 'dark',
+        panel: panelOut,
+        inset: insetOut,
+        line: borderUnreadable ? 'rgba(255, 255, 255, 0.16)' : '',
+        muted: mutedUnreadable ? 'rgba(205, 210, 220, 0.76)' : '',
+    };
+}

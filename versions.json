@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.2",
+  "latest": "1.6.3",
   "releases": [
+    {
+      "version": "1.6.3",
+      "branch": "v1.6.3",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.3-helper.json",
+      "sha256": "155d29d17f11a09b83bd5e0e1868dab90e975ffaee53ce9759ffec38dcc7d171",
+      "notes": "新增浅色/深色主题明暗反差自检护盾（resolveShelfSurfaceColors）：当当前浅色主题或 TauriTavern 默认主题将正文字色设为深色、却把酒馆原生模糊背景色（--SmartThemeBlurTintColor）留成黑色或全透明时，书架弹窗与卡片自动兜底为高可读浅纸底色（优先采纳主题自身浅色 ChatTintColor），彻底告别黑底深灰字与白底浅白字；常规高对比度主题 100% 零干预。"
+    },
     {
       "version": "1.6.2",
       "branch": "v1.6.2",

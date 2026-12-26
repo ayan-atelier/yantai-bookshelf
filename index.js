@@ -1,4 +1,4 @@
-import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, avatarStem, extractCharacterPrimaryWorld, classifyExclusiveWorldBooks, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTION_IDS, getSortLabel, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches } from './core.js';
+import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, avatarStem, extractCharacterPrimaryWorld, classifyExclusiveWorldBooks, parseCssColor, resolveShelfSurfaceColors, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTION_IDS, getSortLabel, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches } from './core.js';
 import { pageSize, pageWindow, filterFolder, attachOrganizer, shelfView, rememberShelfView } from './organizer.js';
 import { BOOKSHELF_VERSION, DEFAULT_REPOSITORY, createVersionManager } from './versions.js';
 import { openVersionDialog } from './version-ui.js';
@@ -102,8 +102,57 @@ function settings() {
     s.appearance = normalizeAppearance(s.appearance);
     return s;
 }
+function readHostThemeColor(varName, fallbackStyleProp = '') {
+    if (typeof getComputedStyle !== 'function' || !document?.documentElement) return '';
+    const raw = String(getComputedStyle(document.documentElement).getPropertyValue(varName) || '').trim();
+    if (raw && parseCssColor(raw)) return raw;
+    if (raw && document.body) {
+        const probe = document.createElement('div');
+        probe.setAttribute('aria-hidden', 'true');
+        probe.style.cssText = `position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;background-color:var(${varName});`;
+        document.body.appendChild(probe);
+        try {
+            const resolved = String(getComputedStyle(probe).backgroundColor || '').trim();
+            if (resolved && parseCssColor(resolved)) return resolved;
+        } finally {
+            probe.remove();
+        }
+    }
+    if (fallbackStyleProp && document.body) {
+        return String(getComputedStyle(document.body)[fallbackStyleProp] || '').trim();
+    }
+    return raw;
+}
+function applySafeShelfSurface(targetEl) {
+    if (!targetEl?.style) return;
+    const surface = resolveShelfSurfaceColors({
+        inkColor: readHostThemeColor('--SmartThemeBodyColor', 'color'),
+        panelColor: readHostThemeColor('--SmartThemeBlurTintColor'),
+        chatTintColor: readHostThemeColor('--SmartThemeChatTintColor'),
+        borderColor: readHostThemeColor('--SmartThemeBorderColor'),
+        mutedColor: readHostThemeColor('--SmartThemeEmColor'),
+    });
+    if (surface.overridden) {
+        targetEl.style.setProperty('--shelf-panel', surface.panel);
+        targetEl.style.setProperty('--shelf-inset', surface.inset);
+        if (surface.line) targetEl.style.setProperty('--shelf-line', surface.line);
+        else targetEl.style.removeProperty('--shelf-line');
+        if (surface.muted) targetEl.style.setProperty('--shelf-muted', surface.muted);
+        else targetEl.style.removeProperty('--shelf-muted');
+    } else {
+        targetEl.style.removeProperty('--shelf-panel');
+        targetEl.style.removeProperty('--shelf-inset');
+        targetEl.style.removeProperty('--shelf-line');
+        targetEl.style.removeProperty('--shelf-muted');
+    }
+}
+function syncAllShelfSurfaces() {
+    for (const shell of shells) applySafeShelfSurface(shell.root);
+    for (const dlg of document.querySelectorAll('.jd-shelf-dialog')) applySafeShelfSurface(dlg);
+}
 function applyAppearanceToRoot(rootEl, app = settings().appearance) {
     if (!rootEl) return;
+    applySafeShelfSurface(rootEl);
     const norm = normalizeAppearance(app);
     rootEl.style.setProperty('--jd-card-radius', `${norm.cardRadius}px`);
     if (norm.desktopCols > 0) rootEl.dataset.jdDesktopCols = String(norm.desktopCols);
@@ -129,6 +178,7 @@ function syncAllShellAppearances({ redrawCards = false } = {}) {
         applyAppearanceToRoot(shell.root, app);
         if (redrawCards) shell.draw();
     }
+    for (const dlg of document.querySelectorAll('.jd-shelf-dialog')) applySafeShelfSurface(dlg);
 }
 function save() { ctx().saveSettingsDebounced(); }
 function registerControlModule() {
@@ -551,6 +601,7 @@ function cover(entity, className = 'jd-cover') {
 function dialog(title, wide = false) {
     const modal = element('dialog', `jd-shelf-dialog${wide ? ' jd-shelf-wide' : ''}`);
     modal.dataset.jdLang = getActiveLang();
+    applySafeShelfSurface(modal);
     const head = element('header', 'jd-dialog-head');
     const heading = element('h2', '', title); heading.id = `jd-heading-${++dialogId}`;
     modal.setAttribute('aria-labelledby', heading.id);
@@ -2653,6 +2704,8 @@ export function onEnable() {
     for (const type of [types.CHARACTER_DELETED, types.CHARACTER_DUPLICATED, types.CHAT_DELETED, types.GROUP_CHAT_DELETED, types.CHAT_RENAMED, types.CHAT_CREATED]) subscribe(type, () => {
         invalidateArchiveData(); for (const shell of shells) shell.draw(); scheduleHome();
     });
+    subscribe(types.THEME_UPDATED || 'theme_updated', syncAllShelfSurfaces);
+    subscribe(types.SETTINGS_UPDATED, syncAllShelfSurfaces);
     onExternalGalleryUpdated = event => {
         const bump = Boolean(event?.detail?.bumpAvatars);
         const extKey = typeof event?.detail?.entityKey === 'string' ? event.detail.entityKey : '';

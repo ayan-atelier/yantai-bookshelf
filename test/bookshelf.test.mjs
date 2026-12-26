@@ -21,6 +21,8 @@ import {
     avatarStem,
     extractCharacterPrimaryWorld,
     classifyExclusiveWorldBooks,
+    parseCssColor,
+    resolveShelfSurfaceColors,
     displayChatName,
     entitiesFromContext,
     filterEntities,
@@ -218,6 +220,53 @@ test('classifyExclusiveWorldBooks handles primary, extra charLore, shallow fallb
     });
     assert.deepEqual(staleDiag.exclusiveBooks, []);
     assert.deepEqual(staleDiag.missingCandidates, ['大辰主书']);
+});
+
+test('resolveShelfSurfaceColors prevents dark-on-black / light-on-white bookshelf modal collisions', () => {
+    assert.deepEqual(parseCssColor('#112233'), { r: 17, g: 34, b: 51, a: 1 });
+    assert.deepEqual(parseCssColor('rgba(0, 0, 0, 0)'), { r: 0, g: 0, b: 0, a: 0 });
+    assert.deepEqual(parseCssColor('rgb(245 242 236 / 95%)'), { r: 245, g: 242, b: 236, a: 0.95 });
+
+    // Light theme (dark text) with untouched black BlurTintColor -> falls back to clean paper light surface
+    const lightBlackCollision = resolveShelfSurfaceColors({
+        inkColor: '#22242a',
+        panelColor: 'rgba(0, 0, 0, 0.92)',
+        chatTintColor: 'rgba(0, 0, 0, 0)',
+        borderColor: 'rgba(255, 255, 255, 0.1)',
+    });
+    assert.equal(lightBlackCollision.overridden, true);
+    assert.equal(lightBlackCollision.tone, 'light');
+    assert.match(lightBlackCollision.panel, /^rgba\(247,\s*245,\s*240/);
+    assert.ok(lightBlackCollision.line);
+
+    // Light theme with transparent BlurTintColor but warm paper ChatTintColor -> adopts ChatTintColor
+    const lightUseChatTint = resolveShelfSurfaceColors({
+        inkColor: 'rgb(30, 32, 36)',
+        panelColor: 'rgba(0, 0, 0, 0)',
+        chatTintColor: 'rgba(250, 246, 238, 0.9)',
+    });
+    assert.equal(lightUseChatTint.overridden, true);
+    assert.equal(lightUseChatTint.panel, 'rgba(250, 246, 238, 0.96)');
+
+    // Dark theme (light text) with white BlurTintColor -> falls back to clean dark surface
+    const darkWhiteCollision = resolveShelfSurfaceColors({
+        inkColor: '#ece8df',
+        panelColor: '#ffffff',
+        chatTintColor: 'transparent',
+    });
+    assert.equal(darkWhiteCollision.overridden, true);
+    assert.equal(darkWhiteCollision.tone, 'dark');
+    assert.match(darkWhiteCollision.panel, /^rgba\(24,\s*26,\s*32/);
+
+    // Well-formed dark or light themes -> zero intervention
+    assert.equal(
+        resolveShelfSurfaceColors({ inkColor: '#ece8df', panelColor: 'rgba(20, 32, 27, 0.9)' }).overridden,
+        false,
+    );
+    assert.equal(
+        resolveShelfSurfaceColors({ inkColor: '#222222', panelColor: 'rgba(248, 246, 242, 0.95)' }).overridden,
+        false,
+    );
 });
 
 test('runtime JS modules keep single-line imports for build_helper.mjs compatibility', () => {
