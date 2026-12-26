@@ -1,4 +1,4 @@
-import { NO_TAGS, isTagScope, tagFromScope, tagScope } from './core.js';
+import { fileStem, NO_TAGS, isTagScope, tagFromScope, tagScope } from './core.js';
 import { t, getActiveLang } from './i18n.js';
 
 /* Flat, display-only folders. Character files and chat metadata stay with ST. */
@@ -108,6 +108,151 @@ export function moveFolder(settings, id, delta) {
     const step = Number(delta);
     if (index < 0 || !Number.isFinite(step) || step === 0) return false;
     return reorderFolder(settings, id, index + Math.trunc(step));
+}
+
+/* Per-character chat archive folders (display-only; never touches native .jsonl files). */
+function archiveStoreRoot(settings, create = false) {
+    if (!settings || typeof settings !== 'object') return null;
+    if (!settings.archiveFolders || typeof settings.archiveFolders !== 'object' || Array.isArray(settings.archiveFolders)) {
+        if (!create) return null;
+        settings.archiveFolders = {};
+    }
+    return settings.archiveFolders;
+}
+function archiveBucket(settings, entityKey, create = false) {
+    const key = String(entityKey || '').trim();
+    if (!key) return null;
+    const root = archiveStoreRoot(settings, create);
+    if (!root) return null;
+    let bucket = root[key];
+    if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) {
+        if (!create) return null;
+        bucket = { folders: [], assignments: {} };
+        root[key] = bucket;
+    }
+    if (!Array.isArray(bucket.folders)) bucket.folders = [];
+    if (!bucket.assignments || typeof bucket.assignments !== 'object' || Array.isArray(bucket.assignments)) bucket.assignments = {};
+    return bucket;
+}
+export function archiveFoldersFor(settings, entityKey) {
+    const bucket = archiveBucket(settings, entityKey, false);
+    if (!bucket) return [];
+    const seen = new Set();
+    return bucket.folders.filter(folder => {
+        if (!folder || typeof folder.id !== 'string' || !folder.id.startsWith('afolder:') || typeof folder.name !== 'string' || !folder.name.trim() || seen.has(folder.id)) return false;
+        seen.add(folder.id);
+        return true;
+    }).map(folder => ({ id: folder.id, name: folder.name.trim(), collapsed: folder.collapsed !== false }));
+}
+export function archiveFolderOf(settings, entityKey, chatName, validIds = null) {
+    const bucket = archiveBucket(settings, entityKey, false);
+    if (!bucket) return '';
+    const stem = fileStem(chatName);
+    if (!stem) return '';
+    const id = bucket.assignments[stem];
+    if (typeof id !== 'string' || !id) return '';
+    const allowed = validIds || new Set(archiveFoldersFor(settings, entityKey).map(f => f.id));
+    return allowed.has(id) ? id : '';
+}
+export function saveArchiveFolder(settings, entityKey, name, id = null) {
+    name = String(name ?? '').trim();
+    if (!name || [...name].length > 40) throw new Error(t('organizer.errNameLength'));
+    const folders = archiveFoldersFor(settings, entityKey);
+    if (folders.some(f => f.id !== id && f.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error(t('organizer.errNameDuplicate'));
+    const bucket = archiveBucket(settings, entityKey, true);
+    if (id) {
+        const target = bucket.folders.find(f => f && f.id === id);
+        if (!target) throw new Error(t('organizer.errNotFound'));
+        target.name = name;
+        return id;
+    }
+    const nextId = `afolder:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    bucket.folders.push({ id: nextId, name, collapsed: true });
+    return nextId;
+}
+export function setArchiveFolderCollapsed(settings, entityKey, folderId, collapsed) {
+    const bucket = archiveBucket(settings, entityKey, false);
+    if (!bucket) return false;
+    const target = bucket.folders.find(f => f && f.id === folderId);
+    if (!target) return false;
+    target.collapsed = Boolean(collapsed);
+    return true;
+}
+export function moveArchiveChats(settings, entityKey, chatNames, targetFolderId = '') {
+    const target = String(targetFolderId || '');
+    if (target && !archiveFoldersFor(settings, entityKey).some(f => f.id === target)) {
+        throw new Error(t('organizer.errNotFound'));
+    }
+    const bucket = archiveBucket(settings, entityKey, Boolean(target));
+    if (!bucket) return 0;
+    let moved = 0;
+    for (const rawName of new Set(chatNames || [])) {
+        const stem = fileStem(rawName);
+        if (!stem) continue;
+        if (target) {
+            bucket.assignments[stem] = target;
+            moved++;
+        } else if (Object.prototype.hasOwnProperty.call(bucket.assignments, stem)) {
+            delete bucket.assignments[stem];
+            moved++;
+        }
+    }
+    if (!bucket.folders.length && !Object.keys(bucket.assignments).length) {
+        const root = archiveStoreRoot(settings, false);
+        if (root) delete root[entityKey];
+    }
+    return moved;
+}
+export function removeArchiveFolder(settings, entityKey, folderId) {
+    const bucket = archiveBucket(settings, entityKey, false);
+    if (!bucket) return false;
+    const before = bucket.folders.length;
+    bucket.folders = bucket.folders.filter(f => f && f.id !== folderId);
+    for (const [stem, fid] of Object.entries(bucket.assignments)) {
+        if (fid === folderId) delete bucket.assignments[stem];
+    }
+    if (!bucket.folders.length && !Object.keys(bucket.assignments).length) {
+        const root = archiveStoreRoot(settings, false);
+        if (root) delete root[entityKey];
+    }
+    return bucket.folders.length !== before;
+}
+export function pruneArchiveChatAssignment(settings, entityKey, chatName) {
+    const bucket = archiveBucket(settings, entityKey, false);
+    if (!bucket) return false;
+    const stem = fileStem(chatName);
+    if (!stem || !Object.prototype.hasOwnProperty.call(bucket.assignments, stem)) return false;
+    delete bucket.assignments[stem];
+    if (!bucket.folders.length && !Object.keys(bucket.assignments).length) {
+        const root = archiveStoreRoot(settings, false);
+        if (root) delete root[entityKey];
+    }
+    return true;
+}
+export function removeEntityArchiveFolders(settings, entityKey) {
+    const root = archiveStoreRoot(settings, false);
+    if (!root || !entityKey || !Object.prototype.hasOwnProperty.call(root, entityKey)) return false;
+    delete root[entityKey];
+    return true;
+}
+export function groupArchiveRows(rows, settings, entityKey) {
+    const list = Array.isArray(rows) ? rows : [];
+    const folders = archiveFoldersFor(settings, entityKey);
+    if (!folders.length) {
+        return { unfiled: list, folders: [] };
+    }
+    const validIds = new Set(folders.map(f => f.id));
+    const byFolder = new Map(folders.map(f => [f.id, []]));
+    const unfiled = [];
+    for (const row of list) {
+        const fid = archiveFolderOf(settings, entityKey, row?.name, validIds);
+        if (fid && byFolder.has(fid)) byFolder.get(fid).push(row);
+        else unfiled.push(row);
+    }
+    return {
+        unfiled,
+        folders: folders.map(folder => ({ folder, rows: byFolder.get(folder.id) || [] })),
+    };
 }
 
 export function attachOrganizer({ shell, settings, save, redraw, element, button, dialog, onBatchDelete = null }) {

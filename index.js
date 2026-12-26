@@ -1,5 +1,5 @@
 import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, avatarStem, extractCharacterPrimaryWorld, classifyExclusiveWorldBooks, parseCssColor, resolveShelfSurfaceColors, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTION_IDS, getSortLabel, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches } from './core.js';
-import { pageSize, pageWindow, filterFolder, attachOrganizer, shelfView, rememberShelfView } from './organizer.js';
+import { pageSize, pageWindow, filterFolder, attachOrganizer, shelfView, rememberShelfView, archiveFoldersFor, saveArchiveFolder, setArchiveFolderCollapsed, moveArchiveChats, removeArchiveFolder, pruneArchiveChatAssignment, removeEntityArchiveFolders, groupArchiveRows } from './organizer.js';
 import { BOOKSHELF_VERSION, DEFAULT_REPOSITORY, createVersionManager } from './versions.js';
 import { openVersionDialog } from './version-ui.js';
 import { attachHomeLayout } from './layout.js';
@@ -66,6 +66,7 @@ let onControlRegistryUpdated = null;
 const SETTINGS_ICON_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.2" fill="var(--shelf-panel,#14201b)"/><circle cx="15" cy="17" r="2.2" fill="var(--shelf-panel,#14201b)"/></svg>';
 const NATIVE_HOME_ICON_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>';
 const TRASH_ICON_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>';
+const ARCHIVE_FOLDER_ICON_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3l1.9 2.2h8.8A1.5 1.5 0 0 1 21 8.7v8.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>';
 
 function isStMateInstalled() {
     return Boolean(globalThis[CONTROL_KEY]?.modules?.has?.('st-mate'));
@@ -94,7 +95,7 @@ function settings() {
     if (typeof s.enabled !== 'boolean') s.enabled = true;
     if (typeof s.hideHomeComposer !== 'boolean') s.hideHomeComposer = true;
     s.language = normalizeLanguagePref(s.language);
-    for (const key of ['favorites', 'aliases', 'crops', 'galleries', 'avatarStamps']) if (!s[key] || typeof s[key] !== 'object' || Array.isArray(s[key])) s[key] = {};
+    for (const key of ['favorites', 'aliases', 'crops', 'galleries', 'avatarStamps', 'archiveFolders']) if (!s[key] || typeof s[key] !== 'object' || Array.isArray(s[key])) s[key] = {};
     if (typeof s.avatarEpoch !== 'number' || !Number.isFinite(s.avatarEpoch) || s.avatarEpoch < 0) s.avatarEpoch = 0;
     if (!Array.isArray(s.pinned)) s.pinned = [];
     s.sort = normalizeSort(s.sort);
@@ -801,45 +802,249 @@ function showArchives(entity, cached) {
     const current = () => enabledRuntime && revision === cardsRevision && modal.isConnected && modal.open;
     const top = element('div', 'jd-archive-toolbar');
     const sub = element('p', 'jd-dialog-intro', t('archive.loading'));
+    const topActions = element('div', 'jd-archive-toolbar-actions');
+    let rows = cached === undefined ? null : mergeDetails(cached, []);
+    let detailsState = 'loading', requestId = 0;
+    let organizing = false;
+    const selected = new Set();
+
+    const organizeBtn = button(t('archive.organize'), 'jd-text-button jd-archive-organize', () => {
+        organizing = !organizing;
+        if (!organizing) selected.clear();
+        draw();
+    }, t('archive.organizeTitle'));
     const add = button(t('archive.newChat'), 'jd-text-button jd-new-chat', () => {
         safeAction(() => newChat(entity));
     }, t('archive.newChatTitle', { name: entity.name }));
     add.disabled = opening;
-    top.append(sub, add);
-    const list = element('div', 'jd-save-list'); body.append(top, list);
-    let rows = cached === undefined ? null : mergeDetails(cached, []);
-    let detailsState = 'loading', requestId = 0;
-    const draw = () => {
-        const activeName = document.activeElement?.closest('.jd-save-row')?.dataset.filename;
-        list.replaceChildren();
-        sub.textContent = rows === null ? t('archive.loading') : t('archive.countSub', { count: rows.length });
-        if (rows === null) { list.append(element('p', 'jd-loading', t('archive.loadingDetail'))); return; }
-        if (!rows.length) list.append(element('p', 'jd-empty', t('archive.empty')));
-        for (const row of rows) {
-            const item = element('div', 'jd-save-row'); item.dataset.filename = row.name;
-            const main = button('', 'jd-open-chat', () => {
-                safeAction(async () => {
-                    if (row.fallback) {
-                        await openNative(entity);
-                        return;
-                    }
-                    await openNative(entity, row.name);
-                });
+    topActions.append(organizeBtn, add);
+    top.append(sub, topActions);
+
+    const orgBar = element('div', 'jd-organizer-bar jd-archive-org-bar');
+    orgBar.hidden = true;
+    const selectedLabel = element('span', 'jd-selected-count');
+    selectedLabel.setAttribute('role', 'status');
+    const selectQuickBtn = button(t('archive.selectUnfiled'), 'jd-text-button', () => {
+        if (!rows || !rows.length) return;
+        const grouped = groupArchiveRows(rows, settings(), entity.key);
+        const targetPool = grouped.folders.length && grouped.unfiled.length ? grouped.unfiled : rows;
+        const names = targetPool.map(r => r.name);
+        const allPicked = names.length > 0 && names.every(n => selected.has(n));
+        for (const n of names) allPicked ? selected.delete(n) : selected.add(n);
+        draw();
+    });
+    const moveBtn = button(t('archive.moveToFolder'), 'jd-text-button jd-move-selected', () => openMoveDialog());
+    const newFolderBtn = button(t('archive.newFolder'), 'jd-text-button', () => editArchiveFolder(null));
+    const doneOrgBtn = button(t('common.done'), 'jd-text-button', () => {
+        organizing = false;
+        selected.clear();
+        draw();
+    });
+    orgBar.append(selectedLabel, selectQuickBtn, moveBtn, newFolderBtn, doneOrgBtn);
+
+    const list = element('div', 'jd-save-list'); body.append(top, orgBar, list);
+
+    const editArchiveFolder = (folder = null, after = null) => {
+        const titleText = folder ? t('archive.renameFolder') : t('archive.newFolder').replace(/^[+＋]\s*/, '');
+        const { modal: fModal, body: fBody, notice: fNotice } = dialog(titleText);
+        const input = element('input', 'jd-input');
+        input.type = 'text'; input.maxLength = 80; input.value = folder?.name || '';
+        input.placeholder = t('archive.folderNamePlaceholder');
+        input.setAttribute('aria-label', t('archive.folderNamePlaceholder'));
+        const commit = () => {
+            try {
+                const id = saveArchiveFolder(settings(), entity.key, input.value, folder?.id || null);
+                save();
+                fModal.close();
+                if (after) after(id);
+                else draw();
+            } catch (error) {
+                fNotice.textContent = error.message;
+                input.focus();
+            }
+        };
+        input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); commit(); } });
+        fBody.append(input, button(t('organizer.saveFolder'), 'jd-primary-button', commit));
+        input.focus();
+    };
+
+    const confirmDeleteArchiveFolder = folder => {
+        const { modal: dModal, body: dBody } = dialog(t('archive.deleteFolder'));
+        dBody.append(element('p', 'jd-dialog-intro', t('archive.deleteFolderConfirm', { name: folder.name })));
+        const actions = element('div', 'jd-delete-actions');
+        const cancel = button(t('common.cancel'), 'jd-secondary-button', () => dModal.close());
+        actions.append(cancel, button(t('archive.deleteFolder'), 'jd-primary-button', () => {
+            removeArchiveFolder(settings(), entity.key, folder.id);
+            save();
+            dModal.close();
+            draw();
+        }));
+        dBody.append(actions);
+        cancel.focus();
+    };
+
+    const commitArchiveMove = (chatNames, targetId) => {
+        try {
+            const count = moveArchiveChats(settings(), entity.key, chatNames, targetId);
+            save();
+            selected.clear();
+            const targetName = archiveFoldersFor(settings(), entity.key).find(f => f.id === targetId)?.name || '';
+            notice.textContent = targetId
+                ? t('archive.movedNotice', { count, name: targetName })
+                : t('archive.unfiledNotice', { count });
+            draw();
+        } catch (error) {
+            notice.textContent = error.message;
+        }
+    };
+
+    const openMoveDialog = () => {
+        const names = [...selected];
+        if (!names.length) return;
+        const { modal: mModal, body: mBody } = dialog(t('archive.moveDialogTitle', { count: names.length }));
+        const mList = element('div', 'jd-move-list');
+        mList.append(button(t('archive.unfiledTarget'), 'jd-folder-option', () => {
+            mModal.close();
+            commitArchiveMove(names, '');
+        }));
+        for (const folder of archiveFoldersFor(settings(), entity.key)) {
+            mList.append(button(folder.name, 'jd-folder-option', () => {
+                mModal.close();
+                commitArchiveMove(names, folder.id);
+            }));
+        }
+        mList.append(button(t('archive.newFolderAndMove'), 'jd-folder-option', () => {
+            mModal.close();
+            editArchiveFolder(null, id => commitArchiveMove(names, id));
+        }));
+        mBody.append(mList);
+    };
+
+    const buildSaveRow = (row, activeName) => {
+        const item = element('div', 'jd-save-row'); item.dataset.filename = row.name;
+        const chosen = organizing && selected.has(row.name);
+        if (chosen) item.classList.add('jd-selected');
+        const label = displayChatName(entity, row, settings().aliases);
+        const togglePick = () => {
+            selected.has(row.name) ? selected.delete(row.name) : selected.add(row.name);
+            draw();
+        };
+        if (organizing) {
+            const check = button(chosen ? '✓' : '', 'jd-save-select', togglePick, t('archive.selectChatAria', { name: label }));
+            check.setAttribute('role', 'checkbox');
+            check.setAttribute('aria-checked', String(chosen));
+            item.append(check);
+        }
+        const main = button('', 'jd-open-chat', () => {
+            if (organizing) { togglePick(); return; }
+            safeAction(async () => {
+                if (row.fallback) {
+                    await openNative(entity);
+                    return;
+                }
+                await openNative(entity, row.name);
             });
-            main.title = row.name; main.disabled = opening;
-            const title = element('strong', '', displayChatName(entity, row, settings().aliases));
-            const detail = element('small', '', [row.date ? dateLabel(row.date, false) : timestamp(row.name) ? dateLabel(timestamp(row.name), false) : t('date.unknown'), row.messages == null ? '' : t('archive.messagesCount', { count: row.messages }), row.size || ''].filter(Boolean).join(' · '));
-            const previewText = row.preview || (detailsState === 'loading' ? t('archive.previewLoading') : row.preview === '' ? t('archive.previewBlank') : t('archive.previewUnavailable'));
-            const preview = element('span', `jd-save-preview${row.preview ? '' : ' jd-preview-empty'}`, previewText);
-            if (row.preview) preview.title = row.preview;
-            main.append(title, detail, preview);
+        });
+        main.title = row.name; main.disabled = opening && !organizing;
+        if (organizing) main.setAttribute('aria-label', t('archive.selectChatAria', { name: label }));
+        const title = element('strong', '', label);
+        const detail = element('small', '', [row.date ? dateLabel(row.date, false) : timestamp(row.name) ? dateLabel(timestamp(row.name), false) : t('date.unknown'), row.messages == null ? '' : t('archive.messagesCount', { count: row.messages }), row.size || ''].filter(Boolean).join(' · '));
+        const previewText = row.preview || (detailsState === 'loading' ? t('archive.previewLoading') : row.preview === '' ? t('archive.previewBlank') : t('archive.previewUnavailable'));
+        const preview = element('span', `jd-save-preview${row.preview ? '' : ' jd-preview-empty'}`, previewText);
+        if (row.preview) preview.title = row.preview;
+        main.append(title, detail, preview);
+        item.append(main);
+        if (!organizing) {
             const tools = element('div', 'jd-save-tools');
             const edit = button('✎', 'jd-icon-button jd-edit-alias', () => editAlias(entity, row, draw), t('archive.editAliasTitle'));
             const remove = button('', 'jd-icon-button jd-delete-chat', () => confirmDelete(entity, row, modal, current), t('archive.deleteChatTitle'));
             remove.innerHTML = TRASH_ICON_SVG; edit.disabled = remove.disabled = opening;
-            tools.append(edit, remove); item.append(main, tools); list.append(item);
-            if (activeName === row.name) main.focus({ preventScroll: true });
+            tools.append(edit, remove); item.append(tools);
         }
+        if (activeName === row.name && !organizing) main.focus({ preventScroll: true });
+        return item;
+    };
+
+    const draw = () => {
+        const activeName = document.activeElement?.closest('.jd-save-row')?.dataset.filename;
+        const prevScroll = modal.scrollTop;
+        list.replaceChildren();
+        const folders = archiveFoldersFor(settings(), entity.key);
+        if (rows === null) {
+            sub.textContent = t('archive.loading');
+            organizeBtn.disabled = true;
+            orgBar.hidden = true;
+            modal.classList.remove('jd-archive-organizing');
+            list.append(element('p', 'jd-loading', t('archive.loadingDetail')));
+            return;
+        }
+        const liveNames = new Set(rows.map(r => r.name));
+        for (const name of [...selected]) if (!liveNames.has(name)) selected.delete(name);
+        sub.textContent = folders.length
+            ? t('archive.countSubWithFolders', { count: rows.length, folders: folders.length })
+            : t('archive.countSub', { count: rows.length });
+        organizeBtn.disabled = opening || (!rows.length && !folders.length);
+        organizeBtn.textContent = organizing ? t('archive.exitOrganize') : t('archive.organize');
+        organizeBtn.setAttribute('aria-pressed', String(organizing));
+        modal.classList.toggle('jd-archive-organizing', organizing);
+        orgBar.hidden = !organizing;
+
+        const grouped = groupArchiveRows(rows, settings(), entity.key);
+        if (organizing) {
+            selectedLabel.textContent = t('organizer.selectedCount', { count: selected.size });
+            moveBtn.disabled = selected.size === 0;
+            const useUnfiledQuick = grouped.folders.length > 0 && grouped.unfiled.length > 0;
+            const quickPool = useUnfiledQuick ? grouped.unfiled : rows;
+            const allQuickSelected = quickPool.length > 0 && quickPool.every(r => selected.has(r.name));
+            selectQuickBtn.disabled = quickPool.length === 0;
+            selectQuickBtn.textContent = useUnfiledQuick
+                ? (allQuickSelected ? t('archive.deselectUnfiled') : t('archive.selectUnfiled'))
+                : (allQuickSelected ? t('archive.deselectAll') : t('archive.selectAll'));
+        }
+
+        if (!rows.length && !grouped.folders.length) {
+            list.append(element('p', 'jd-empty', t('archive.empty')));
+            return;
+        }
+        for (const row of grouped.unfiled) {
+            list.append(buildSaveRow(row, activeName));
+        }
+        for (const { folder, rows: folderRows } of grouped.folders) {
+            const section = element('section', `jd-archive-folder${folder.collapsed ? '' : ' is-open'}`);
+            section.dataset.folderId = folder.id;
+            const head = element('div', 'jd-archive-folder-head');
+            const toggleBtn = button('', 'jd-archive-folder-toggle', () => {
+                setArchiveFolderCollapsed(settings(), entity.key, folder.id, !folder.collapsed);
+                save();
+                draw();
+            }, t('archive.toggleFolderAria', { name: folder.name, count: folderRows.length }));
+            toggleBtn.setAttribute('aria-expanded', String(!folder.collapsed));
+            const chevron = element('span', 'jd-archive-folder-chevron', folder.collapsed ? '▸' : '▾');
+            chevron.setAttribute('aria-hidden', 'true');
+            const icon = element('span', 'jd-archive-folder-icon');
+            icon.innerHTML = ARCHIVE_FOLDER_ICON_SVG;
+            const titleEl = element('span', 'jd-archive-folder-name', folder.name);
+            const countEl = element('span', 'jd-archive-folder-count', String(folderRows.length));
+            toggleBtn.append(chevron, icon, titleEl, countEl);
+            const fTools = element('div', 'jd-archive-folder-tools');
+            const renameBtn = button('✎', 'jd-icon-button jd-archive-folder-btn', () => editArchiveFolder(folder), t('archive.renameFolder'));
+            const delBtn = button('', 'jd-icon-button jd-archive-folder-btn', () => confirmDeleteArchiveFolder(folder), t('archive.deleteFolder'));
+            delBtn.innerHTML = TRASH_ICON_SVG;
+            fTools.append(renameBtn, delBtn);
+            head.append(toggleBtn, fTools);
+            section.append(head);
+            if (!folder.collapsed) {
+                const fBody = element('div', 'jd-archive-folder-body');
+                if (!folderRows.length) {
+                    fBody.append(element('p', 'jd-archive-folder-empty', t('archive.folderEmpty')));
+                } else {
+                    for (const row of folderRows) fBody.append(buildSaveRow(row, activeName));
+                }
+                section.append(fBody);
+            }
+            list.append(section);
+        }
+        if (prevScroll > 0) modal.scrollTop = prevScroll;
     };
     const load = async (fresh = false) => {
         const id = ++requestId;
@@ -907,7 +1112,7 @@ function confirmDelete(entity, row, archive, current) {
         commit.textContent = t('deleteChat.deleting');
         try {
             const result = await deleteNativeChat({ context: ctx, entity, filename: row.name, api: await loadCore(), groups: await loadGroups(), listFiles: readDeletionFiles, isCurrent: () => current() && modal.open, isEnabled: () => enabledRuntime });
-            const s = settings(); delete s.aliases[aliasKey(entity.key, row.name)]; save();
+            const s = settings(); delete s.aliases[aliasKey(entity.key, row.name)]; pruneArchiveChatAssignment(s, entity.key, row.name); save();
             invalidateArchiveData(); counts.set(entity.key, result.files.length);
             for (const shell of shells) shell.draw(); updateCounts(entity.key, result.files.length);
             const samePlace = result.closedCurrent ? !hasSelection() : location() === originalLocation;
@@ -1219,6 +1424,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
         if (s.organizer?.assignments && typeof s.organizer.assignments === 'object') {
             delete s.organizer.assignments[entity.key];
         }
+        removeEntityArchiveFolders(s, entity.key);
         save();
     };
 
@@ -1502,6 +1708,7 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
                     if (s.organizer?.assignments && typeof s.organizer.assignments === 'object') {
                         delete s.organizer.assignments[entity.key];
                     }
+                    removeEntityArchiveFolders(s, entity.key);
                     shell?.selected?.delete?.(entity.key);
                     succeeded.push(entity);
                 } catch (err) {

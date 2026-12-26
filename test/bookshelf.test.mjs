@@ -29,7 +29,7 @@ import {
     getSortOptions,
     normalizeSort,
 } from '../core.js';
-import { saveFolder, moveCards, reorderFolder } from '../organizer.js';
+import { saveFolder, moveCards, reorderFolder, archiveFoldersFor, archiveFolderOf, saveArchiveFolder, setArchiveFolderCollapsed, moveArchiveChats, removeArchiveFolder, pruneArchiveChatAssignment, removeEntityArchiveFolders, groupArchiveRows } from '../organizer.js';
 import { BOOKSHELF_VERSION, compareVersions, repositoryURL, releaseCatalog, validateHelper } from '../versions.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -267,6 +267,61 @@ test('resolveShelfSurfaceColors prevents dark-on-black / light-on-white bookshel
         resolveShelfSurfaceColors({ inkColor: '#222222', panelColor: 'rgba(248, 246, 242, 0.95)' }).overridden,
         false,
     );
+});
+
+test('per-character archive folders group saves cleanly, stay isolated per card, and clean up safely', () => {
+    const s = {};
+    const charA = 'char:eldran.png';
+    const charB = 'char:seraphina.png';
+    const rows = [
+        { name: '2026-12-27@00h10m', date: 300 },
+        { name: '2026-12-26@18h00m', date: 200 },
+        { name: '2026-12-20@12h00m', date: 100 },
+    ];
+
+    // No folders yet -> all saves stay unfiled in original order
+    const initial = groupArchiveRows(rows, s, charA);
+    assert.equal(initial.unfiled.length, 3);
+    assert.equal(initial.folders.length, 0);
+
+    // Create folder for charA (defaults to collapsed) & verify duplicate name guard
+    const f1 = saveArchiveFolder(s, charA, '1.0 测试档');
+    assert.ok(f1.startsWith('afolder:'));
+    assert.throws(() => saveArchiveFolder(s, charA, '1.0 测试档'));
+    // Same folder name on a different character is allowed and isolated
+    const fb = saveArchiveFolder(s, charB, '1.0 测试档');
+    assert.notEqual(fb, f1);
+    assert.equal(archiveFoldersFor(s, charA).length, 1);
+    assert.equal(archiveFoldersFor(s, charA)[0].collapsed, true);
+
+    // Batch move two old saves into 1.0 folder (accepts .jsonl suffix cleanly)
+    const moved = moveArchiveChats(s, charA, ['2026-12-26@18h00m.jsonl', '2026-12-20@12h00m'], f1);
+    assert.equal(moved, 2);
+    assert.equal(archiveFolderOf(s, charA, '2026-12-26@18h00m'), f1);
+
+    // Grouping puts latest unfiled 2.0 save on top and old 1.0 saves tucked inside folder
+    const grouped = groupArchiveRows(rows, s, charA);
+    assert.deepEqual(grouped.unfiled.map(r => r.name), ['2026-12-27@00h10m']);
+    assert.equal(grouped.folders.length, 1);
+    assert.deepEqual(grouped.folders[0].rows.map(r => r.name), ['2026-12-26@18h00m', '2026-12-20@12h00m']);
+
+    // Expand & rename folder
+    assert.equal(setArchiveFolderCollapsed(s, charA, f1, false), true);
+    assert.equal(archiveFoldersFor(s, charA)[0].collapsed, false);
+    saveArchiveFolder(s, charA, '1.0 归档', f1);
+    assert.equal(archiveFoldersFor(s, charA)[0].name, '1.0 归档');
+
+    // Move one save back out & prune a deleted save
+    assert.equal(moveArchiveChats(s, charA, ['2026-12-26@18h00m'], ''), 1);
+    assert.equal(archiveFolderOf(s, charA, '2026-12-26@18h00m'), '');
+    assert.equal(pruneArchiveChatAssignment(s, charA, '2026-12-20@12h00m'), true);
+
+    // Remove folder leaves charB untouched and cleans empty charA bucket
+    assert.equal(removeArchiveFolder(s, charA, f1), true);
+    assert.equal(archiveFoldersFor(s, charA).length, 0);
+    assert.equal(archiveFoldersFor(s, charB).length, 1);
+    assert.equal(removeEntityArchiveFolders(s, charB), true);
+    assert.equal(archiveFoldersFor(s, charB).length, 0);
 });
 
 test('runtime JS modules keep single-line imports for build_helper.mjs compatibility', () => {

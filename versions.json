@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.3",
+  "latest": "1.6.4",
   "releases": [
+    {
+      "version": "1.6.4",
+      "branch": "v1.6.4",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.4-helper.json",
+      "sha256": "0b7a6b3a13bf1dda334d862dbae8fc47cfe39a0bc5a330416e1ed7695a9a2656",
+      "notes": "角色存档弹窗新增「整理」与按角色独立隔离的「存档文件夹」功能：未归类的最新存档直接展示在最上方，旧版测试档或支线可批量勾选一键新建并移入折叠文件夹（默认折成紧凑一行，点开随时浏览、改名或解散放回，绝不删除原聊天记录），同步支持中英双语并在删档/删角色时自动清理元数据。"
+    },
     {
       "version": "1.6.3",
       "branch": "v1.6.3",
