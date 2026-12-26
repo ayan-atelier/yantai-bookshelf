@@ -122,6 +122,24 @@ test('core helpers honor active language for display names, entities, and sortin
     const byChatAsc = filterEntities(enEntities, '', 'all', { sort: 'chatSizeAsc', pinned: [], favorites: {} });
     assert.deepEqual(byChatAsc.filter(e => e.kind === 'char').map(e => e.name), ['Mina', 'Aria', 'Zara']);
 
+    // Default 'recent' sort automatically floats newly imported unchatted cards above older chatted cards (after pinned)
+    const recentEntities = entitiesFromContext({
+        characters: [
+            { avatar: 'old-chat.png', name: 'OldChat', date_last_chat: 1700000100000, date_added: 1700000000000 },
+            { avatar: 'fresh-import.png', name: 'FreshImport', date_last_chat: 0, date_added: 1700000500000 },
+            { avatar: 'pinned-old.png', name: 'PinnedOld', date_last_chat: 1690000000000, date_added: 1690000000000 },
+            { avatar: 'sec-added.png', name: 'SecAdded', date_last_chat: 0, date_added: 1700000300 },
+        ],
+        groups: [],
+        tags: [],
+        tagMap: {},
+    }, 'default_Assistant.png');
+    const sortedRecent = filterEntities(recentEntities, '', 'all', { sort: 'recent', pinned: ['char:pinned-old.png'], favorites: {} });
+    assert.deepEqual(
+        sortedRecent.filter(e => e.kind === 'char').map(e => e.name),
+        ['PinnedOld', 'FreshImport', 'SecAdded', 'OldChat'],
+    );
+
     syncActiveLang('zh', { ignoreUrlOverride: true });
     assert.equal(displayChatName({ key: 'char:a.png', name: '林知夏' }, { name: '林知夏 - Branch #4' }, {}), '分支 4');
     const zhEntities = entitiesFromContext({ characters: [], groups: [{ id: 'g1', name: '' }], tags: [], tagMap: {} }, 'default_Assistant.png');

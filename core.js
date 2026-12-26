@@ -102,12 +102,17 @@ export function createArchiveCache({ ttl = 300000, now = () => Date.now() } = {}
 }
 
 export function timestamp(value) {
-    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+    if (typeof value === 'number') {
+        if (!Number.isFinite(value) || value <= 0) return 0;
+        return value < 1e11 ? Math.round(value * 1000) : Math.round(value);
+    }
     if (!value) return 0;
-    if (/^\d{13}$/.test(String(value))) return Number(value);
-    const direct = Date.parse(value);
+    const raw = String(value).trim();
+    if (/^\d{13}$/.test(raw)) return Number(raw);
+    if (/^\d{10}$/.test(raw)) return Number(raw) * 1000;
+    const direct = Date.parse(raw);
     if (Number.isFinite(direct)) return direct;
-    const m = String(value).match(/(\d{4})-(\d{2})-(\d{2})[@ T](\d{2})[h:](\d{2})(?:[m:](\d{2}))?/);
+    const m = raw.match(/(\d{4})-(\d{2})-(\d{2})[@ T](\d{2})[h:](\d{2})(?:[m:](\d{2}))?/);
     return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)).getTime() : 0;
 }
 
@@ -189,7 +194,7 @@ export function entitiesFromContext(ctx, assistantAvatar) {
             // ignoring arbitrary author-embedded card metadata tags.
             tags: [...new Set(mapped.map(tag => String(tag).trim()).filter(Boolean))],
             last: timestamp(c.date_last_chat),
-            added: timestamp(c.date_added),
+            added: timestamp(c.date_added) || timestamp(c.create_date) || timestamp(c.data?.create_date),
             chatSize: Math.max(0, Number(c.chat_size) || 0),
             nativeFavorite: c.fav === true || c.fav === 'true' || c.data?.extensions?.fav === true,
             assistant: c.avatar === assistantAvatar,
@@ -251,7 +256,9 @@ export function filterEntities(entities, query, filter, settings, counts = new M
             if (aKnown !== bKnown) return aKnown ? -1 : 1;
             if (aKnown && aCount !== bCount) return bCount - aCount;
         }
-        return b.last - a.last || compareCardNames(a.name, b.name) || a.key.localeCompare(b.key);
+        const aRecent = Math.max(a.last || 0, a.added || 0);
+        const bRecent = Math.max(b.last || 0, b.added || 0);
+        return bRecent - aRecent || compareCardNames(a.name, b.name) || a.key.localeCompare(b.key);
     });
 }
 

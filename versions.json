@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.4",
+  "latest": "1.6.5",
   "releases": [
+    {
+      "version": "1.6.5",
+      "branch": "v1.6.5",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.5-helper.json",
+      "sha256": "2c63672f7de38edf4cc228f99078dd45e426a66336c66855f15b181f96126113",
+      "notes": "默认「最近游玩」排序现自动将新导入尚未开聊的角色卡按导入时间浮至最上方（紧跟置顶卡之后），与《SillyTavern 伴侣》角色卡库保持一致；导入新卡后再也不必手动搜索名字或临时切换排序，并同步兼容秒级时间戳与 create_date 兜底。"
+    },
     {
       "version": "1.6.4",
       "branch": "v1.6.4",
