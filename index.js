@@ -1,5 +1,5 @@
 import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, avatarStem, extractCharacterPrimaryWorld, classifyExclusiveWorldBooks, parseCssColor, resolveShelfSurfaceColors, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTION_IDS, getSortLabel, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches } from './core.js';
-import { pageSize, pageWindow, filterFolder, attachOrganizer, shelfView, rememberShelfView, archiveFoldersFor, saveArchiveFolder, setArchiveFolderCollapsed, moveArchiveChats, removeArchiveFolder, pruneArchiveChatAssignment, removeEntityArchiveFolders, groupArchiveRows } from './organizer.js';
+import { PAGE_SIZES, pageSize, pageWindow, filterFolder, attachOrganizer, shelfView, rememberShelfView, archiveFoldersFor, saveArchiveFolder, setArchiveFolderCollapsed, moveArchiveChats, removeArchiveFolder, pruneArchiveChatAssignment, removeEntityArchiveFolders, groupArchiveRows } from './organizer.js';
 import { BOOKSHELF_VERSION, DEFAULT_REPOSITORY, createVersionManager } from './versions.js';
 import { openVersionDialog } from './version-ui.js';
 import { attachHomeLayout } from './layout.js';
@@ -2361,7 +2361,7 @@ function createShelf(isHome = false) {
     const next = button(t('pager.next'), 'jd-text-button', () => turnPage(1));
     const sizeLabel = element('label', 'jd-page-size-label');
     const size = element('select', 'jd-page-size'); size.setAttribute('aria-label', t('pager.sizeAria'));
-    const sizeOptions = [20, 40].map(value => {
+    const sizeOptions = PAGE_SIZES.map(value => {
         const option = element('option', '', t('pager.sizeOption', { count: value }));
         option.value = String(value);
         size.append(option);

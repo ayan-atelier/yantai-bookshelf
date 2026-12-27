@@ -29,7 +29,7 @@ import {
     getSortOptions,
     normalizeSort,
 } from '../core.js';
-import { saveFolder, moveCards, reorderFolder, archiveFoldersFor, archiveFolderOf, saveArchiveFolder, setArchiveFolderCollapsed, moveArchiveChats, removeArchiveFolder, pruneArchiveChatAssignment, removeEntityArchiveFolders, groupArchiveRows } from '../organizer.js';
+import { PAGE_SIZES, pageSize, saveFolder, moveCards, reorderFolder, archiveFoldersFor, archiveFolderOf, saveArchiveFolder, setArchiveFolderCollapsed, moveArchiveChats, removeArchiveFolder, pruneArchiveChatAssignment, removeEntityArchiveFolders, groupArchiveRows } from '../organizer.js';
 import { BOOKSHELF_VERSION, compareVersions, repositoryURL, releaseCatalog, validateHelper } from '../versions.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -179,6 +179,14 @@ test('normalizeAppearance, organizer errors, and versions helpers behave cleanly
     assert.equal(compareVersions('1.6.1', '1.6.0'), 1);
     assert.equal(compareVersions('1.6.0', '1.5.23'), 1);
     assert.equal(repositoryURL('https://github.com/ayan-atelier/yantai-bookshelf.git'), 'https://github.com/ayan-atelier/yantai-bookshelf');
+    assert.deepEqual(PAGE_SIZES, [24, 36, 48, 60]);
+    for (const cols of [2, 3, 4, 6]) assert.equal(24 % cols, 0);
+    for (const cols of [2, 3, 4, 5, 6]) assert.equal(60 % cols, 0);
+    assert.equal(pageSize(20), 24);
+    assert.equal(pageSize(40), 48);
+    assert.equal(pageSize(36), 36);
+    assert.equal(pageSize(60), 60);
+    assert.equal(pageSize('invalid'), 24);
 });
 
 test('classifyExclusiveWorldBooks handles primary, extra charLore, shallow fallback, and shared guards', () => {

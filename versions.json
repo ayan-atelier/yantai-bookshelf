@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.7",
+  "latest": "1.6.8",
   "releases": [
+    {
+      "version": "1.6.8",
+      "branch": "v1.6.8",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.8-helper.json",
+      "sha256": "a527f51de13e978496c64b3060f203cad6544393c4e49b867d9dfff5b3697289",
+      "notes": "优化书架每页展示张数为整除友好档位（`24 / 36 / 48 / 60 张/页`，默认 24 张，已保存的旧档 20/40 自动平滑升级至 24/48）：24、36、48 可同时被 2、3、4、6 列整除，60 更可同时被 2、3、4、5、6 列整除，彻底消除手机 3 列或电脑 3/6 列下每一页末尾莫名空出一两格的强迫症烦恼。"
+    },
     {
       "version": "1.6.7",
       "branch": "v1.6.7",

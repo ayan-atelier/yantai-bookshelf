@@ -2,8 +2,13 @@ import { fileStem, NO_TAGS, isTagScope, tagFromScope, tagScope } from './core.js
 import { t, getActiveLang } from './i18n.js';
 
 /* Flat, display-only folders. Character files and chat metadata stay with ST. */
-export const PAGE_SIZES = [20, 40];
-export const pageSize = value => PAGE_SIZES.includes(Number(value)) ? Number(value) : 20;
+export const PAGE_SIZES = [24, 36, 48, 60];
+export const pageSize = value => {
+    const n = Number(value);
+    if (PAGE_SIZES.includes(n)) return n;
+    if (n === 40) return 48;
+    return 24;
+};
 export function pageWindow(items, page, size) {
     size = pageSize(size);
     const pages = Math.max(1, Math.ceil(items.length / size));
