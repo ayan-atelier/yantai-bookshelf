@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.6",
+  "latest": "1.6.7",
   "releases": [
+    {
+      "version": "1.6.7",
+      "branch": "v1.6.7",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.7-helper.json",
+      "sha256": "99fc6b4d0a6294bf24f74d80ceefab0592c2334177df7e458e5aab90dd755766",
+      "notes": "修复 v1.6.5 将 `date_added` 与 `date_last_chat` 取最大值导致数据迁移、编辑过卡片或新导入未开聊卡片覆盖掉真实最近聊天顺序、使「最近游玩」与「最近添加」重合的问题：① 默认「最近游玩」恢复为纯粹按最近聊天时间（`date_last_chat`）排序；② 在「角色书架设置 → 行为与语言」新增可选开关「『最近游玩』自动上浮新导入卡」（默认关闭），开启后仅对尚未开聊的新导入卡按导入时间浮至最前，已聊过的卡始终严格保留真实聊天顺序。"
+    },
     {
       "version": "1.6.6",
       "branch": "v1.6.6",

@@ -231,7 +231,8 @@ function registerControlModule() {
                 prev.showFavorite !== next.showFavorite ||
                 prev.showCrop !== next.showCrop ||
                 prev.showGallery !== next.showGallery ||
-                prev.directOpenLatest !== next.directOpenLatest;
+                prev.directOpenLatest !== next.directOpenLatest ||
+                prev.floatNewImports !== next.floatNewImports;
             syncAllShellAppearances({ redrawCards: toolsChanged });
             return { ...next };
         },
@@ -2678,7 +2679,8 @@ function openAppearanceDialog() {
             prev.showFavorite !== next.showFavorite ||
             prev.showCrop !== next.showCrop ||
             prev.showGallery !== next.showGallery ||
-            prev.directOpenLatest !== next.directOpenLatest;
+            prev.directOpenLatest !== next.directOpenLatest ||
+            prev.floatNewImports !== next.floatNewImports;
         syncAllShellAppearances({ redrawCards: toolsChanged });
         renderDialog();
     };
@@ -2768,6 +2770,7 @@ function openAppearanceDialog() {
         secBehavior.append(
             element('div', 'jd-app-subhead', t('appearance.secBehavior')),
             makeToggleRow(t('appearance.directOpen'), 'directOpenLatest', t('appearance.directOpenHint')),
+            makeToggleRow(t('appearance.floatNewImports'), 'floatNewImports', t('appearance.floatNewImportsHint')),
             langRow,
         );
 

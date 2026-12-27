@@ -122,10 +122,12 @@ test('core helpers honor active language for display names, entities, and sortin
     const byChatAsc = filterEntities(enEntities, '', 'all', { sort: 'chatSizeAsc', pinned: [], favorites: {} });
     assert.deepEqual(byChatAsc.filter(e => e.kind === 'char').map(e => e.name), ['Mina', 'Aria', 'Zara']);
 
-    // Default 'recent' sort automatically floats newly imported unchatted cards above older chatted cards (after pinned)
+    // Default 'recent' sort stays strictly by last chat time (never hijacked by migrated/newer date_added),
+    // while opt-in appearance.floatNewImports floats only unchatted new imports without overriding chatted cards
     const recentEntities = entitiesFromContext({
         characters: [
-            { avatar: 'old-chat.png', name: 'OldChat', date_last_chat: 1700000100000, date_added: 1700000000000 },
+            { avatar: 'old-chat.png', name: 'OldChat', date_last_chat: 1700000100000, date_added: 1700000800000 },
+            { avatar: 'newer-chat.png', name: 'NewerChat', date_last_chat: 1700000200000, date_added: 1700000000000 },
             { avatar: 'fresh-import.png', name: 'FreshImport', date_last_chat: 0, date_added: 1700000500000 },
             { avatar: 'pinned-old.png', name: 'PinnedOld', date_last_chat: 1690000000000, date_added: 1690000000000 },
             { avatar: 'sec-added.png', name: 'SecAdded', date_last_chat: 0, date_added: 1700000300 },
@@ -134,10 +136,15 @@ test('core helpers honor active language for display names, entities, and sortin
         tags: [],
         tagMap: {},
     }, 'default_Assistant.png');
-    const sortedRecent = filterEntities(recentEntities, '', 'all', { sort: 'recent', pinned: ['char:pinned-old.png'], favorites: {} });
+    const sortedPureRecent = filterEntities(recentEntities, '', 'all', { sort: 'recent', pinned: ['char:pinned-old.png'], favorites: {}, appearance: { floatNewImports: false } });
     assert.deepEqual(
-        sortedRecent.filter(e => e.kind === 'char').map(e => e.name),
-        ['PinnedOld', 'FreshImport', 'SecAdded', 'OldChat'],
+        sortedPureRecent.filter(e => e.kind === 'char').map(e => e.name),
+        ['PinnedOld', 'NewerChat', 'OldChat', 'FreshImport', 'SecAdded'],
+    );
+    const sortedFloatNew = filterEntities(recentEntities, '', 'all', { sort: 'recent', pinned: ['char:pinned-old.png'], favorites: {}, appearance: { floatNewImports: true } });
+    assert.deepEqual(
+        sortedFloatNew.filter(e => e.kind === 'char').map(e => e.name),
+        ['PinnedOld', 'FreshImport', 'SecAdded', 'NewerChat', 'OldChat'],
     );
 
     syncActiveLang('zh', { ignoreUrlOverride: true });

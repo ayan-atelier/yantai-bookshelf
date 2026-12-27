@@ -18,6 +18,7 @@ export const DEFAULT_APPEARANCE = Object.freeze({
     showTags: true,
     showBottomBar: true,
     directOpenLatest: false,
+    floatNewImports: false,
 });
 const DESKTOP_COLS_ALLOWED = new Set([0, 3, 4, 5, 6]);
 const MOBILE_COLS_ALLOWED = new Set([2, 3]);
@@ -44,6 +45,7 @@ export function normalizeAppearance(raw = {}) {
         showTags: pickBool(src.showTags, DEFAULT_APPEARANCE.showTags),
         showBottomBar: pickBool(src.showBottomBar, DEFAULT_APPEARANCE.showBottomBar),
         directOpenLatest: pickBool(src.directOpenLatest, DEFAULT_APPEARANCE.directOpenLatest),
+        floatNewImports: pickBool(src.floatNewImports, DEFAULT_APPEARANCE.floatNewImports),
     };
 }
 export const TAG_SCOPE_PREFIX = 'tag:';
@@ -256,8 +258,9 @@ export function filterEntities(entities, query, filter, settings, counts = new M
             if (aKnown !== bKnown) return aKnown ? -1 : 1;
             if (aKnown && aCount !== bCount) return bCount - aCount;
         }
-        const aRecent = Math.max(a.last || 0, a.added || 0);
-        const bRecent = Math.max(b.last || 0, b.added || 0);
+        const floatNew = Boolean(settings.appearance?.floatNewImports);
+        const aRecent = a.last > 0 ? a.last : (floatNew ? (a.added || 0) : 0);
+        const bRecent = b.last > 0 ? b.last : (floatNew ? (b.added || 0) : 0);
         return bRecent - aRecent || compareCardNames(a.name, b.name) || a.key.localeCompare(b.key);
     });
 }

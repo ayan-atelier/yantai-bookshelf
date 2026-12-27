@@ -290,6 +290,8 @@ export const ZH_DICT = Object.freeze({
     'appearance.secBehavior': '打开方式与语言',
     'appearance.directOpen': '点击卡片直接进入最新存档',
     'appearance.directOpenHint': '默认关闭（先弹出存档列表）；开启后点卡片直接续聊最新存档，想切其他存档时点封面左下角「存档数」即可。',
+    'appearance.floatNewImports': '「最近游玩」自动上浮新导入卡',
+    'appearance.floatNewImportsHint': '默认关闭（纯按最近聊天时间排）；开启后尚未开聊的新导入卡会按导入时间浮至最前，已聊过的卡仍严格按最近聊天时间排。',
     'appearance.language': '界面语言 / Language',
     'appearance.langAuto': '跟随酒馆',
     'appearance.langZh': '简体中文',

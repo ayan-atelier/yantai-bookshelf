@@ -290,6 +290,8 @@ export const EN_DICT = Object.freeze({
     'appearance.secBehavior': 'Behavior & Language',
     'appearance.directOpen': 'Click card to resume latest chat directly',
     'appearance.directOpenHint': 'Off by default (shows chat list first). When on, clicking a card resumes the latest chat; click the chat count badge to browse all chats.',
+    'appearance.floatNewImports': 'Float new imports in Recently Played',
+    'appearance.floatNewImportsHint': 'Off by default (sorts strictly by last chat time). When on, newly imported cards with no chats yet surface first by import time while chatted cards keep their real chat order.',
     'appearance.language': 'Language / 语言',
     'appearance.langAuto': 'Auto',
     'appearance.langZh': '简体中文',
