@@ -124,18 +124,35 @@ function readHostThemeColor(varName, fallbackStyleProp = '') {
     }
     return raw;
 }
+function readHostBackdropColor() {
+    if (typeof getComputedStyle !== 'function' || !document) return '';
+    for (const el of [document.getElementById('chat'), document.getElementById('sheld'), document.body, document.documentElement]) {
+        if (!el) continue;
+        const bg = String(getComputedStyle(el).backgroundColor || '').trim();
+        const parsed = parseCssColor(bg);
+        if (parsed && parsed.a >= 0.35) return bg;
+    }
+    return '';
+}
 function applySafeShelfSurface(targetEl) {
     if (!targetEl?.style) return;
+    const isModal = Boolean(targetEl.classList?.contains?.('jd-shelf-dialog'));
     const surface = resolveShelfSurfaceColors({
         inkColor: readHostThemeColor('--SmartThemeBodyColor', 'color'),
         panelColor: readHostThemeColor('--SmartThemeBlurTintColor'),
         chatTintColor: readHostThemeColor('--SmartThemeChatTintColor'),
         borderColor: readHostThemeColor('--SmartThemeBorderColor'),
         mutedColor: readHostThemeColor('--SmartThemeEmColor'),
+        backdropColor: readHostBackdropColor(),
+        isModal,
     });
     if (surface.overridden) {
-        targetEl.style.setProperty('--shelf-panel', surface.panel);
-        targetEl.style.setProperty('--shelf-inset', surface.inset);
+        if (surface.panel) targetEl.style.setProperty('--shelf-panel', surface.panel);
+        else targetEl.style.removeProperty('--shelf-panel');
+        if (surface.inset) targetEl.style.setProperty('--shelf-inset', surface.inset);
+        else targetEl.style.removeProperty('--shelf-inset');
+        if (surface.ink) targetEl.style.setProperty('--shelf-ink', surface.ink);
+        else targetEl.style.removeProperty('--shelf-ink');
         if (surface.line) targetEl.style.setProperty('--shelf-line', surface.line);
         else targetEl.style.removeProperty('--shelf-line');
         if (surface.muted) targetEl.style.setProperty('--shelf-muted', surface.muted);
@@ -143,6 +160,7 @@ function applySafeShelfSurface(targetEl) {
     } else {
         targetEl.style.removeProperty('--shelf-panel');
         targetEl.style.removeProperty('--shelf-inset');
+        targetEl.style.removeProperty('--shelf-ink');
         targetEl.style.removeProperty('--shelf-line');
         targetEl.style.removeProperty('--shelf-muted');
     }

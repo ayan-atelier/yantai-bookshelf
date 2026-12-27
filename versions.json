@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.5",
+  "latest": "1.6.6",
   "releases": [
+    {
+      "version": "1.6.6",
+      "branch": "v1.6.6",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.6-helper.json",
+      "sha256": "29f2e3eedc63bf72e24e2c19ee04e1c0dd79a0cf27cfb12c102da3dfb82c2f0f",
+      "notes": "优化浅色与半透明毛玻璃美化的书架自适应逻辑（resolveShelfSurfaceColors）：当浅色/玻璃主题把 --SmartThemeBlurTintColor 设为透明或浅白、但保留酒馆默认浅灰 --SmartThemeBodyColor 时，主书架不再被误判为深色主题而刷成炭黑底色，完整保留美化原本的通透与浅色观感，仅在浅底浅字冲突时自动兜底深色可读字色；同时继续完整保留 TauriTavern 下黑底黑字防撞色兜底。"
+    },
     {
       "version": "1.6.5",
       "branch": "v1.6.5",

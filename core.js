@@ -712,14 +712,16 @@ export function parseCssColor(raw) {
 
 /**
  * Guard bookshelf surfaces against dark-on-black or light-on-white theme mismatches
- * (e.g. light themes / TauriTavern presets that set dark text while leaving --SmartThemeBlurTintColor black or transparent).
+ * (e.g. light themes / TauriTavern presets that set dark text while leaving --SmartThemeBlurTintColor black,
+ * or light/glass themes that leave --SmartThemeBodyColor at ST's default light grey).
  */
-export function resolveShelfSurfaceColors({ inkColor = '', panelColor = '', chatTintColor = '', borderColor = '', mutedColor = '' } = {}) {
+export function resolveShelfSurfaceColors({ inkColor = '', panelColor = '', chatTintColor = '', borderColor = '', mutedColor = '', backdropColor = '', isModal = true } = {}) {
     const ink = parseCssColor(inkColor);
     const panel = parseCssColor(panelColor);
     const chat = parseCssColor(chatTintColor);
     const border = parseCssColor(borderColor);
     const muted = parseCssColor(mutedColor);
+    const backdrop = parseCssColor(backdropColor);
     if (!ink || ink.a <= 0.25) return { overridden: false };
 
     const lum = c => (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255;
@@ -730,46 +732,158 @@ export function resolveShelfSurfaceColors({ inkColor = '', panelColor = '', chat
 
     const panelAlpha = panel ? panel.a : 0;
     const panelLum = panel ? lum(panel) : 0;
+    const panelOpaque = Boolean(panel && panelAlpha >= 0.45);
+    const chatOpaque = Boolean(chat && chat.a >= 0.45);
+    const backdropOpaque = Boolean(backdrop && backdrop.a >= 0.35);
+
+    const buildLightPanel = (src = null) => {
+        const useSrc = Boolean(src && lum(src) >= 0.62);
+        const panelOut = useSrc ? `rgba(${src.r}, ${src.g}, ${src.b}, 0.96)` : 'rgba(247, 245, 240, 0.97)';
+        const insetOut = useSrc
+            ? `rgba(${Math.max(0, src.r - 12)}, ${Math.max(0, src.g - 12)}, ${Math.max(0, src.b - 12)}, 0.96)`
+            : 'rgba(236, 232, 224, 0.96)';
+        return { panelOut, insetOut };
+    };
+    const darkLineIfNeeded = () => (!border || border.a < 0.12 || lum(border) > 0.85 ? 'rgba(35, 38, 46, 0.18)' : '');
+    const darkMutedIfNeeded = () => (!muted || muted.a < 0.25 || lum(muted) > 0.72 ? 'rgba(68, 72, 82, 0.78)' : '');
+    const lightLineIfNeeded = () => (!border || border.a < 0.12 || lum(border) < 0.18 ? 'rgba(255, 255, 255, 0.16)' : '');
+    const lightMutedIfNeeded = () => (!muted || muted.a < 0.25 || lum(muted) < 0.32 ? 'rgba(205, 210, 220, 0.76)' : '');
 
     if (inkIsDark) {
-        const panelUnreadable = !panel || panelAlpha < 0.35 || panelLum < 0.58;
-        if (!panelUnreadable) return { overridden: false };
-        const useChat = Boolean(chat && chat.a >= 0.45 && lum(chat) >= 0.62);
-        const panelOut = useChat
-            ? `rgba(${chat.r}, ${chat.g}, ${chat.b}, 0.96)`
-            : 'rgba(247, 245, 240, 0.97)';
-        const insetOut = useChat
-            ? `rgba(${Math.max(0, chat.r - 12)}, ${Math.max(0, chat.g - 12)}, ${Math.max(0, chat.b - 12)}, 0.96)`
-            : 'rgba(236, 232, 224, 0.96)';
-        const borderUnreadable = !border || border.a < 0.12 || lum(border) > 0.85;
-        const mutedUnreadable = !muted || muted.a < 0.25 || lum(muted) > 0.72;
+        // Opaque dark panel behind dark text (e.g. TauriTavern black BlurTintColor on light theme)
+        if (panelOpaque && panelLum < 0.55) {
+            const { panelOut, insetOut } = buildLightPanel(chatOpaque ? chat : backdropOpaque ? backdrop : null);
+            return {
+                overridden: true,
+                tone: 'light',
+                panel: panelOut,
+                inset: insetOut,
+                ink: '',
+                line: darkLineIfNeeded(),
+                muted: darkMutedIfNeeded(),
+            };
+        }
+        // Translucent / transparent BlurTintColor: preserve native glass look on main shelf unless page backdrop is dark;
+        // modals still get a readable light paper surface so text doesn't bleed into cards underneath.
+        if (!panelOpaque) {
+            const backdropIsDark = Boolean((chatOpaque && lum(chat) < 0.45) || (!chatOpaque && backdropOpaque && lum(backdrop) < 0.45));
+            if (!isModal && !backdropIsDark) return { overridden: false };
+            const lightSource = chatOpaque && lum(chat) >= 0.62
+                ? chat
+                : backdropOpaque && lum(backdrop) >= 0.62
+                    ? backdrop
+                    : panel && panelAlpha > 0.02 && panelLum >= 0.62
+                        ? panel
+                        : null;
+            const { panelOut, insetOut } = buildLightPanel(lightSource);
+            return {
+                overridden: true,
+                tone: 'light',
+                panel: panelOut,
+                inset: insetOut,
+                ink: '',
+                line: darkLineIfNeeded(),
+                muted: darkMutedIfNeeded(),
+            };
+        }
+        return { overridden: false };
+    }
+
+    // inkIsLight: be very careful NOT to paint light/glass themes dark just because --SmartThemeBodyColor stayed at ST's default light grey!
+    const darkContext = Boolean(
+        (chatOpaque && lum(chat) <= 0.42) ||
+        (!chatOpaque && backdropOpaque && lum(backdrop) <= 0.42),
+    );
+    const lightContext = Boolean(
+        (chatOpaque && lum(chat) >= 0.62) ||
+        (!chatOpaque && backdropOpaque && lum(backdrop) >= 0.62),
+    );
+    const lightPanelHint = Boolean(panel && panelAlpha > 0.02 && panelLum >= 0.62);
+    const darkBorderHint = Boolean(border && border.a >= 0.25 && lum(border) < 0.45);
+
+    if (panelOpaque) {
+        if (panelLum <= 0.58) return { overridden: false };
+        // Opaque light panel + light text:
+        // If chat/backdrop is genuinely dark, this is a dark theme with broken white BlurTintColor -> rescue to dark surface.
+        if (darkContext) {
+            const useChat = Boolean(chatOpaque && lum(chat) <= 0.42);
+            const panelOut = useChat ? `rgba(${chat.r}, ${chat.g}, ${chat.b}, 0.96)` : 'rgba(24, 26, 32, 0.96)';
+            const insetOut = useChat
+                ? `rgba(${Math.min(255, chat.r + 10)}, ${Math.min(255, chat.g + 10)}, ${Math.min(255, chat.b + 10)}, 0.96)`
+                : 'rgba(34, 37, 46, 0.96)';
+            return {
+                overridden: true,
+                tone: 'dark',
+                panel: panelOut,
+                inset: insetOut,
+                ink: '',
+                line: lightLineIfNeeded(),
+                muted: lightMutedIfNeeded(),
+            };
+        }
+        // Otherwise it's a light theme whose author left --SmartThemeBodyColor light -> KEEP the light panel and rescue ink to dark!
+        return {
+            overridden: true,
+            tone: 'light',
+            panel: '',
+            inset: '',
+            ink: '#242730',
+            line: darkLineIfNeeded(),
+            muted: darkMutedIfNeeded(),
+        };
+    }
+
+    // Translucent / transparent BlurTintColor with light ink:
+    if (!isModal) {
+        // On main bookshelf: NEVER slap solid charcoal onto a translucent/glass theme.
+        // Only rescue text color to dark if the underlying chat/page backdrop itself is opaque light.
+        if (lightContext) {
+            return {
+                overridden: true,
+                tone: 'light',
+                panel: '',
+                inset: '',
+                ink: '#242730',
+                line: darkLineIfNeeded(),
+                muted: darkMutedIfNeeded(),
+            };
+        }
+        return { overridden: false };
+    }
+
+    // Modal popup with translucent / transparent BlurTintColor needs an opaque backing matching the theme's true tone.
+    if (!darkContext && (lightContext || lightPanelHint || darkBorderHint)) {
+        const lightSource = chatOpaque && lum(chat) >= 0.62
+            ? chat
+            : backdropOpaque && lum(backdrop) >= 0.62
+                ? backdrop
+                : lightPanelHint
+                    ? panel
+                    : null;
+        const { panelOut, insetOut } = buildLightPanel(lightSource);
         return {
             overridden: true,
             tone: 'light',
             panel: panelOut,
             inset: insetOut,
-            line: borderUnreadable ? 'rgba(35, 38, 46, 0.18)' : '',
-            muted: mutedUnreadable ? 'rgba(68, 72, 82, 0.78)' : '',
+            ink: '#242730',
+            line: darkLineIfNeeded(),
+            muted: darkMutedIfNeeded(),
         };
     }
 
-    const panelUnreadable = !panel || panelAlpha < 0.35 || panelLum > 0.58;
-    if (!panelUnreadable) return { overridden: false };
-    const useChat = Boolean(chat && chat.a >= 0.45 && lum(chat) <= 0.42);
-    const panelOut = useChat
-        ? `rgba(${chat.r}, ${chat.g}, ${chat.b}, 0.96)`
-        : 'rgba(24, 26, 32, 0.96)';
+    const useChat = Boolean(chatOpaque && lum(chat) <= 0.42);
+    const panelOut = useChat ? `rgba(${chat.r}, ${chat.g}, ${chat.b}, 0.96)` : 'rgba(24, 26, 32, 0.96)';
     const insetOut = useChat
         ? `rgba(${Math.min(255, chat.r + 10)}, ${Math.min(255, chat.g + 10)}, ${Math.min(255, chat.b + 10)}, 0.96)`
         : 'rgba(34, 37, 46, 0.96)';
-    const borderUnreadable = !border || border.a < 0.12 || lum(border) < 0.18;
-    const mutedUnreadable = !muted || muted.a < 0.25 || lum(muted) < 0.32;
     return {
         overridden: true,
         tone: 'dark',
         panel: panelOut,
         inset: insetOut,
-        line: borderUnreadable ? 'rgba(255, 255, 255, 0.16)' : '',
-        muted: mutedUnreadable ? 'rgba(205, 210, 220, 0.76)' : '',
+        ink: '',
+        line: lightLineIfNeeded(),
+        muted: lightMutedIfNeeded(),
     };
 }

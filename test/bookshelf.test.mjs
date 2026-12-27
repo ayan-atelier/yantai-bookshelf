@@ -251,30 +251,101 @@ test('resolveShelfSurfaceColors prevents dark-on-black / light-on-white bookshel
         panelColor: 'rgba(0, 0, 0, 0.92)',
         chatTintColor: 'rgba(0, 0, 0, 0)',
         borderColor: 'rgba(255, 255, 255, 0.1)',
+        isModal: false,
     });
     assert.equal(lightBlackCollision.overridden, true);
     assert.equal(lightBlackCollision.tone, 'light');
     assert.match(lightBlackCollision.panel, /^rgba\(247,\s*245,\s*240/);
     assert.ok(lightBlackCollision.line);
 
-    // Light theme with transparent BlurTintColor but warm paper ChatTintColor -> adopts ChatTintColor
-    const lightUseChatTint = resolveShelfSurfaceColors({
+    // Light theme with transparent BlurTintColor but warm paper ChatTintColor:
+    // modal adopts ChatTintColor, while main shelf preserves translucent look over light chat surface
+    const lightUseChatTintModal = resolveShelfSurfaceColors({
         inkColor: 'rgb(30, 32, 36)',
         panelColor: 'rgba(0, 0, 0, 0)',
         chatTintColor: 'rgba(250, 246, 238, 0.9)',
+        isModal: true,
     });
-    assert.equal(lightUseChatTint.overridden, true);
-    assert.equal(lightUseChatTint.panel, 'rgba(250, 246, 238, 0.96)');
+    assert.equal(lightUseChatTintModal.overridden, true);
+    assert.equal(lightUseChatTintModal.panel, 'rgba(250, 246, 238, 0.96)');
+    assert.equal(
+        resolveShelfSurfaceColors({
+            inkColor: 'rgb(30, 32, 36)',
+            panelColor: 'rgba(255, 255, 255, 0.2)',
+            chatTintColor: 'rgba(250, 246, 238, 0.9)',
+            isModal: false,
+        }).overridden,
+        false,
+    );
 
-    // Dark theme (light text) with white BlurTintColor -> falls back to clean dark surface
+    // Light theme whose author set white BlurTintColor but left ST's default light grey BodyColor:
+    // MUST keep the light panel instead of painting the bookshelf dark, and rescue text to crisp dark ink!
+    const lightPanelDefaultLightInk = resolveShelfSurfaceColors({
+        inkColor: '#e0e0e0',
+        panelColor: '#ffffff',
+        chatTintColor: 'transparent',
+        borderColor: '#4c3328',
+        isModal: false,
+    });
+    assert.equal(lightPanelDefaultLightInk.overridden, true);
+    assert.equal(lightPanelDefaultLightInk.tone, 'light');
+    assert.equal(lightPanelDefaultLightInk.panel, '');
+    assert.equal(lightPanelDefaultLightInk.ink, '#242730');
+
+    // Light/glass theme with translucent white BlurTintColor + dark brown border + default light grey BodyColor:
+    // main shelf stays transparent (never painted charcoal!), modal uses clean light surface + dark ink
+    assert.equal(
+        resolveShelfSurfaceColors({
+            inkColor: '#e0e0e0',
+            panelColor: 'rgba(255, 255, 255, 0.18)',
+            chatTintColor: 'rgba(0, 0, 0, 0)',
+            borderColor: '#4c3328',
+            isModal: false,
+        }).overridden,
+        false,
+    );
+    const lightGlassModal = resolveShelfSurfaceColors({
+        inkColor: '#e0e0e0',
+        panelColor: 'rgba(255, 255, 255, 0.18)',
+        chatTintColor: 'rgba(0, 0, 0, 0)',
+        borderColor: '#4c3328',
+        isModal: true,
+    });
+    assert.equal(lightGlassModal.overridden, true);
+    assert.equal(lightGlassModal.tone, 'light');
+    assert.match(lightGlassModal.panel, /^rgba\(255,\s*255,\s*255/);
+    assert.equal(lightGlassModal.ink, '#242730');
+
+    // Dark theme (light text + dark chat tint) with broken white BlurTintColor -> falls back to clean dark surface
     const darkWhiteCollision = resolveShelfSurfaceColors({
         inkColor: '#ece8df',
         panelColor: '#ffffff',
-        chatTintColor: 'transparent',
+        chatTintColor: 'rgba(18, 22, 28, 0.9)',
+        isModal: true,
     });
     assert.equal(darkWhiteCollision.overridden, true);
     assert.equal(darkWhiteCollision.tone, 'dark');
-    assert.match(darkWhiteCollision.panel, /^rgba\(24,\s*26,\s*32/);
+    assert.equal(darkWhiteCollision.panel, 'rgba(18, 22, 28, 0.96)');
+
+    // Dark glass theme (light text + translucent dark BlurTintColor): main shelf stays translucent, modal gets solid dark
+    assert.equal(
+        resolveShelfSurfaceColors({
+            inkColor: '#ece8df',
+            panelColor: 'rgba(0, 0, 0, 0.2)',
+            chatTintColor: 'rgba(0, 0, 0, 0)',
+            isModal: false,
+        }).overridden,
+        false,
+    );
+    const darkGlassModal = resolveShelfSurfaceColors({
+        inkColor: '#ece8df',
+        panelColor: 'rgba(0, 0, 0, 0.2)',
+        chatTintColor: 'rgba(0, 0, 0, 0)',
+        isModal: true,
+    });
+    assert.equal(darkGlassModal.overridden, true);
+    assert.equal(darkGlassModal.tone, 'dark');
+    assert.match(darkGlassModal.panel, /^rgba\(24,\s*26,\s*32/);
 
     // Well-formed dark or light themes -> zero intervention
     assert.equal(
