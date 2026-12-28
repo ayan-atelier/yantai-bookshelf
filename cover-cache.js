@@ -319,6 +319,10 @@ export function createCoverThumbnailCache({
     function encodeImageElementToBlob(imgEl, width, height) {
         return new Promise(resolve => {
             try {
+                if (!imgEl || imgEl.complete === false || !(Number(imgEl.naturalWidth) > 0) || !(Number(imgEl.naturalHeight) > 0)) {
+                    resolve(null);
+                    return;
+                }
                 const doc = imgEl?.ownerDocument || documentImpl;
                 const canvas = doc?.createElement?.('canvas');
                 if (!canvas || typeof canvas.getContext !== 'function' || typeof canvas.toBlob !== 'function') {
@@ -341,7 +345,8 @@ export function createCoverThumbnailCache({
                     blob => {
                         canvas.width = 0;
                         canvas.height = 0;
-                        resolve(blob && blob.size > 0 ? blob : null);
+                        const validImage = Boolean(blob && blob.size > 0 && (!blob.type || blob.type.startsWith('image/')));
+                        resolve(validImage ? blob : null);
                     },
                     'image/webp',
                     COVER_WEBP_QUALITY,
@@ -383,6 +388,7 @@ export function createCoverThumbnailCache({
             entity,
             chosenSrc = '',
             fallbackSrc = '',
+            thumbnailFallbackSrc = '',
             baseHref = '',
             avatarRevision = 0,
             dataSize = 0,
@@ -402,8 +408,16 @@ export function createCoverThumbnailCache({
             ? buildCoverCacheKey(entity.id, chosenSrc, { avatarRevision, dataSize })
             : '';
 
+        const fallbackChain = [];
+        for (const cand of [fallbackSrc, thumbnailFallbackSrc]) {
+            if (typeof cand === 'string' && cand && cand !== chosenSrc && !fallbackChain.includes(cand)) {
+                fallbackChain.push(cand);
+            }
+        }
+
         let triedOriginal = false;
-        let triedFallback = false;
+        let fallbackCursor = 0;
+        let usedFallback = false;
 
         imgEl.addEventListener('error', () => {
             if (key && imgEl.dataset?.jdThumbBlob === '1' && !triedOriginal) {
@@ -413,10 +427,13 @@ export function createCoverThumbnailCache({
                 imgEl.src = chosenSrc;
                 return;
             }
-            if (fallbackSrc && !triedFallback && imgEl.src !== fallbackSrc) {
-                triedFallback = true;
-                imgEl.src = fallbackSrc;
-                return;
+            while (fallbackCursor < fallbackChain.length) {
+                const nextUrl = fallbackChain[fallbackCursor++];
+                if (nextUrl && imgEl.src !== nextUrl) {
+                    usedFallback = true;
+                    imgEl.src = nextUrl;
+                    return;
+                }
             }
             imgEl.remove();
         });
@@ -436,7 +453,7 @@ export function createCoverThumbnailCache({
         imgEl.addEventListener(
             'load',
             () => {
-                if (imgEl.dataset?.jdThumbBlob === '1') return;
+                if (imgEl.dataset?.jdThumbBlob === '1' || usedFallback) return;
                 enqueueBackgroundEncode(key, entity.id, imgEl);
             },
             { once: true },

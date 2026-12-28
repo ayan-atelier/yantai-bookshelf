@@ -533,6 +533,11 @@ function imageSource(entity) {
     }
     return '';
 }
+function thumbnailSource(entity, stamp = 0) {
+    if (entity?.kind !== 'char' || !entity.id || entity.id === 'none') return '';
+    const base = url(`thumbnail?type=avatar&file=${encodeURIComponent(entity.id)}`);
+    return stamp ? `${base}&yantai=${stamp}` : base;
+}
 function resolveSafeGalleryHref(rawUrl) {
     if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
     const trimmed = rawUrl.trim().replace(/\\/g, '/');
@@ -549,12 +554,14 @@ function resolveEntityCoverChoice(entity) {
     const baseSrc = imageSource(entity);
     const baseCrop = s.crops[entity.key] || DEFAULT_CROP;
     const stamp = entityAvatarStamp(entity);
+    const thumbFallback = thumbnailSource(entity, stamp);
     const primary = baseSrc
         ? {
             id: 'primary',
             src: entity.kind === 'char' ? `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}yantai=${stamp}` : baseSrc,
             crop: `${bounded(baseCrop.x, 50)}% ${bounded(baseCrop.y, 25)}%`,
-            fallbackSrc: '',
+            fallbackSrc: thumbFallback,
+            thumbnailFallbackSrc: thumbFallback,
         }
         : null;
 
@@ -573,7 +580,8 @@ function resolveEntityCoverChoice(entity) {
             id: String(it.id || href),
             src: href,
             crop: `${bounded(it.x, 50)}% ${bounded(it.y, 25)}%`,
-            fallbackSrc: primary?.src || '',
+            fallbackSrc: primary?.src || thumbFallback,
+            thumbnailFallbackSrc: thumbFallback,
         });
     }
     if (pool.length <= 1) return pool[0] || null;
@@ -610,6 +618,7 @@ function cover(entity, className = 'jd-cover') {
             entity,
             chosenSrc: chosen.src,
             fallbackSrc: chosen.fallbackSrc || '',
+            thumbnailFallbackSrc: chosen.thumbnailFallbackSrc || '',
             baseHref: appRoot.href,
             avatarRevision: entityAvatarStamp(entity),
             dataSize: Number(charMeta?.data_size) || 0,
@@ -2101,7 +2110,7 @@ function writeEntityGalleryState(entity, patch = {}) {
         }
     }
     for (const view of shells) view.draw();
-    globalThis.dispatchEvent?.(new CustomEvent('yantai:bookshelf:gallery-updated', { detail: { entityKey: entity.key, bumpAvatars: false } }));
+    globalThis.dispatchEvent?.(new CustomEvent('yantai:bookshelf:gallery-updated', { detail: { entityKey: entity.key, bumpAvatars: false, source: 'bookshelf-self' } }));
     return readEntityGalleryState(entity);
 }
 
@@ -2213,6 +2222,16 @@ function editCoverGallery(entity) {
             img.alt = '';
             img.setAttribute('data-th-color-preserve', '1');
             img.style.objectPosition = `${x}% ${y}%`;
+            if (id === 'primary') {
+                const thumbFallback = thumbnailSource(entity, entityAvatarStamp(entity));
+                if (thumbFallback) {
+                    img.addEventListener('error', () => {
+                        if (img.dataset.jdThumbTried) return;
+                        img.dataset.jdThumbTried = '1';
+                        img.src = thumbFallback;
+                    });
+                }
+            }
             pickBtn.append(img, element('span', 'jd-gallery-badge', badge));
             tile.append(pickBtn);
 
@@ -3057,6 +3076,7 @@ export function onEnable() {
     subscribe(types.THEME_UPDATED || 'theme_updated', syncAllShelfSurfaces);
     subscribe(types.SETTINGS_UPDATED, syncAllShelfSurfaces);
     onExternalGalleryUpdated = event => {
+        if (event?.detail?.source === 'bookshelf-self') return;
         const bump = Boolean(event?.detail?.bumpAvatars);
         const extKey = typeof event?.detail?.entityKey === 'string' ? event.detail.entityKey : '';
         invalidateArchiveData({ bumpAvatars: bump, entityKey: bump ? extKey : '', persistAvatars: bump });

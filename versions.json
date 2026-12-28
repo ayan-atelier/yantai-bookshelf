@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.9",
+  "latest": "1.6.10",
   "releases": [
+    {
+      "version": "1.6.10",
+      "branch": "v1.6.10",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.10-helper.json",
+      "sha256": "6590cfcc354c4ea69b0d9c4738cd7624701972e1f75efe5773b55d5623ef79b7",
+      "notes": "修复部分角色卡在书架封面加载失败显示首字占位、点进聊天却有图的问题：当原始高清卡图或缓存缩略图加载失败时，自动平滑回退到酒馆原生缩略图接口（/thumbnail?type=avatar&file=...），不再直接隐藏封面图；同步加固 WebP 缩略图缓存写入校验，防止损坏图片数据污染本地缓存。"
+    },
     {
       "version": "1.6.9",
       "branch": "v1.6.9",

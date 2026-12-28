@@ -428,6 +428,51 @@ test('per-character archive folders group saves cleanly, stay isolated per card,
     assert.equal(archiveFoldersFor(s, charB).length, 0);
 });
 
+test('cover thumbnail cache falls back across raw -> thumbnail chain before removing img', async () => {
+    const { createCoverThumbnailCache } = await import('../cover-cache.js');
+    const cache = createCoverThumbnailCache({ indexedDBImpl: null, urlImpl: null });
+    const listeners = new Map();
+    let removed = false;
+    const img = {
+        src: '',
+        dataset: {},
+        addEventListener(type, fn) {
+            if (!listeners.has(type)) listeners.set(type, []);
+            listeners.get(type).push(fn);
+        },
+        remove() {
+            removed = true;
+        },
+    };
+    const fireError = () => {
+        for (const fn of listeners.get('error') || []) fn();
+    };
+
+    cache.attachCoverImage(img, {
+        entity: { kind: 'char', id: 'fang.png' },
+        chosenSrc: 'http://127.0.0.1:8000/user/images/custom.png',
+        fallbackSrc: 'http://127.0.0.1:8000/characters/fang.png?yantai=1',
+        thumbnailFallbackSrc: 'http://127.0.0.1:8000/thumbnail?type=avatar&file=fang.png&yantai=1',
+        baseHref: 'http://127.0.0.1:8000/',
+    });
+    assert.equal(img.src, 'http://127.0.0.1:8000/user/images/custom.png');
+    assert.equal(removed, false);
+
+    // 1st error -> falls back to primary raw /characters/...
+    fireError();
+    assert.equal(img.src, 'http://127.0.0.1:8000/characters/fang.png?yantai=1');
+    assert.equal(removed, false);
+
+    // 2nd error -> falls back to native /thumbnail?type=avatar&file=...
+    fireError();
+    assert.equal(img.src, 'http://127.0.0.1:8000/thumbnail?type=avatar&file=fang.png&yantai=1');
+    assert.equal(removed, false);
+
+    // 3rd error -> only after every fallback fails should img be removed
+    fireError();
+    assert.equal(removed, true);
+});
+
 test('runtime JS modules keep single-line imports for build_helper.mjs compatibility', () => {
     const files = ['locales/zh.js', 'locales/en.js', 'i18n.js', 'core.js', 'organizer.js', 'versions.js', 'version-ui.js', 'layout.js', 'cover-cache.js', 'index.js'];
     for (const rel of files) {
