@@ -854,12 +854,13 @@ function showArchives(entity, cached) {
     });
     const moveBtn = button(t('archive.moveToFolder'), 'jd-text-button jd-move-selected', () => openMoveDialog());
     const newFolderBtn = button(t('archive.newFolder'), 'jd-text-button', () => editArchiveFolder(null));
+    const deleteSelectedBtn = button(t('archive.deleteSelected'), 'jd-text-button jd-delete-selected', () => confirmDeleteSelected());
     const doneOrgBtn = button(t('common.done'), 'jd-text-button', () => {
         organizing = false;
         selected.clear();
         draw();
     });
-    orgBar.append(selectedLabel, selectQuickBtn, moveBtn, newFolderBtn, doneOrgBtn);
+    orgBar.append(selectedLabel, selectQuickBtn, moveBtn, newFolderBtn, deleteSelectedBtn, doneOrgBtn);
 
     const list = element('div', 'jd-save-list'); body.append(top, orgBar, list);
 
@@ -885,6 +886,126 @@ function showArchives(entity, cached) {
         input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); commit(); } });
         fBody.append(input, button(t('organizer.saveFolder'), 'jd-primary-button', commit));
         input.focus();
+    };
+
+    const confirmDeleteSelected = () => {
+        if (opening || !current() || !selected.size || !rows?.length) return;
+        const chosenRows = rows.filter(r => selected.has(r.name));
+        if (!chosenRows.length) return;
+        const { modal: dModal, body: dBody, notice: dNotice } = dialog(t('archive.batchDeleteTitle', { count: chosenRows.length }));
+        dModal.classList.add('jd-delete-dialog');
+
+        const chips = element('div', 'jd-batch-delete-list');
+        const previewLimit = 8;
+        for (const row of chosenRows.slice(0, previewLimit)) {
+            chips.append(element('span', 'jd-batch-delete-chip', displayChatName(entity, row, settings().aliases)));
+        }
+        if (chosenRows.length > previewLimit) {
+            chips.append(element('span', 'jd-batch-delete-chip jd-batch-delete-more', t('archive.batchDeleteMore', { count: chosenRows.length - previewLimit })));
+        }
+        dBody.append(chips);
+        dBody.append(element('p', 'jd-dialog-intro', t('archive.batchDeleteWarning')));
+
+        const activeStem = selectedEntityMatches(ctx(), entity) ? fileStem(ctx().getCurrentChatId()) : '';
+        const hasActive = Boolean(activeStem && chosenRows.some(r => r.name === activeStem));
+        if (hasActive) {
+            dBody.append(element('p', 'jd-dialog-intro', t('archive.batchDeleteActiveWarning')));
+        }
+
+        const location = () => JSON.stringify([ctx().groupId ?? null, ctx().characters?.[ctx().characterId]?.avatar ?? null, ctx().getCurrentChatId() ?? null]);
+        const originalLocation = location();
+        let pending = false;
+        const cancel = button(t('common.cancel'), 'jd-secondary-button', () => dModal.close());
+        const commit = button(t('archive.batchDeleteConfirm', { count: chosenRows.length }), 'jd-primary-button jd-delete-confirm', async () => {
+            if (pending || opening) return;
+            pending = true; setBusy(true); dNotice.textContent = '';
+            cancel.disabled = commit.disabled = true;
+            const closeBtn = dModal.querySelector('.jd-dialog-head button');
+            if (closeBtn) closeBtn.disabled = true;
+
+            const ordered = [
+                ...chosenRows.filter(r => r.name !== activeStem),
+                ...chosenRows.filter(r => r.name === activeStem),
+            ];
+            let deletedCount = 0;
+            let closedCurrent = false;
+            let latestFiles = null;
+            const failedNames = [];
+            try {
+                const api = await loadCore();
+                const groups = await loadGroups();
+                const s = settings();
+                for (let i = 0; i < ordered.length; i += 1) {
+                    const row = ordered[i];
+                    commit.textContent = t('archive.batchDeleting', { done: i + 1, total: ordered.length });
+                    try {
+                        const result = await deleteNativeChat({
+                            context: ctx,
+                            entity,
+                            filename: row.name,
+                            api,
+                            groups,
+                            listFiles: readDeletionFiles,
+                            isCurrent: () => current() && dModal.open,
+                            isEnabled: () => enabledRuntime,
+                        });
+                        delete s.aliases[aliasKey(entity.key, row.name)];
+                        pruneArchiveChatAssignment(s, entity.key, row.name);
+                        selected.delete(row.name);
+                        deletedCount += 1;
+                        if (result.closedCurrent) closedCurrent = true;
+                        if (Array.isArray(result.files)) latestFiles = result.files;
+                    } catch {
+                        failedNames.push(displayChatName(entity, row, s.aliases));
+                    }
+                }
+                if (deletedCount > 0) {
+                    save();
+                    invalidateArchiveData();
+                    if (Array.isArray(latestFiles)) {
+                        counts.set(entity.key, latestFiles.length);
+                        updateCounts(entity.key, latestFiles.length);
+                    }
+                    for (const shell of shells) shell.draw();
+                }
+                const samePlace = closedCurrent ? !hasSelection() : location() === originalLocation;
+                if (enabledRuntime && samePlace) {
+                    const scrollTop = modal.scrollTop;
+                    dModal.close();
+                    modal.close();
+                    const next = entityForKey(entity.key);
+                    if (next) {
+                        showArchives(next, Array.isArray(latestFiles) ? latestFiles : undefined);
+                        const updated = [...document.querySelectorAll('.jd-archives-dialog[open]')].find(d => d.dataset.entity === entity.key);
+                        if (updated) updated.scrollTop = scrollTop;
+                    }
+                    if (failedNames.length > 0) {
+                        globalThis.toastr?.warning(
+                            t('archive.batchDeletePartialToast', { deleted: deletedCount, failed: failedNames.length }),
+                            t('brand.name'),
+                        );
+                    } else if (deletedCount > 0) {
+                        globalThis.toastr?.success(
+                            t('archive.batchDeleteDoneToast', { count: deletedCount }),
+                            t('brand.name'),
+                        );
+                    }
+                }
+            } catch (error) {
+                dNotice.textContent = error?.message || t('deleteChat.failedFallback');
+            } finally {
+                pending = false; setBusy(false);
+                cancel.disabled = commit.disabled = false;
+                if (closeBtn) closeBtn.disabled = false;
+                commit.textContent = t('archive.batchDeleteConfirm', { count: chosenRows.length });
+            }
+        });
+        dModal.addEventListener('cancel', event => { if (pending) event.preventDefault(); });
+        dModal.addEventListener('click', event => { if (pending && event.target === dModal) event.stopImmediatePropagation(); }, true);
+        const actions = element('div', 'jd-delete-actions');
+        actions.append(cancel, commit);
+        dBody.append(actions);
+        cancel.focus();
     };
 
     const confirmDeleteArchiveFolder = folder => {
@@ -1012,6 +1133,7 @@ function showArchives(entity, cached) {
         if (organizing) {
             selectedLabel.textContent = t('organizer.selectedCount', { count: selected.size });
             moveBtn.disabled = selected.size === 0;
+            deleteSelectedBtn.disabled = selected.size === 0 || opening;
             const useUnfiledQuick = grouped.folders.length > 0 && grouped.unfiled.length > 0;
             const quickPool = useUnfiledQuick ? grouped.unfiled : rows;
             const allQuickSelected = quickPool.length > 0 && quickPool.every(r => selected.has(r.name));

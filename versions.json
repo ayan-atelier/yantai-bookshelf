@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.8",
+  "latest": "1.6.9",
   "releases": [
+    {
+      "version": "1.6.9",
+      "branch": "v1.6.9",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.9-helper.json",
+      "sha256": "48fba7eb3ca5aa3369eef18314924300c46ec9b7ea8c645287a8d01f6ae53e4b",
+      "notes": "存档弹窗新增多选批量删除：点开角色存档弹窗右上角「整理」即可多选勾选需要清理的存档，新增「删除所选」按钮并附带清晰的二次确认清单（若勾选了当前正在打开的聊天会先安全退出再删，同步清理备注名与文件夹分配记录，角色卡与未选存档完好无损）。"
+    },
     {
       "version": "1.6.8",
       "branch": "v1.6.8",

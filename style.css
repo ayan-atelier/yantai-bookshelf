@@ -238,8 +238,8 @@ body.jd-bookshelf-home-active.jd-bookshelf-hide-composer:not(.stm-show-home-comp
 .jd-shelf-wide .jd-organizer-bar{top:66px;}
 .jd-organizer-bar>.jd-text-button:last-child{margin-left:auto;}
 .jd-bookshelf .jd-organizer-bar>.jd-text-button{min-height:36px;}
-.jd-bookshelf .jd-organizer-bar>.jd-delete-selected:not(:disabled){color:#c85a5a;}
-.jd-bookshelf .jd-organizer-bar>.jd-delete-selected:not(:disabled):hover,.jd-bookshelf .jd-organizer-bar>.jd-delete-selected:not(:disabled):focus-visible{color:#e06c6c;}
+.jd-bookshelf .jd-organizer-bar>.jd-delete-selected:not(:disabled),.jd-shelf-dialog .jd-organizer-bar>.jd-delete-selected:not(:disabled){color:#c85a5a;}
+.jd-bookshelf .jd-organizer-bar>.jd-delete-selected:not(:disabled):hover,.jd-bookshelf .jd-organizer-bar>.jd-delete-selected:not(:disabled):focus-visible,.jd-shelf-dialog .jd-organizer-bar>.jd-delete-selected:not(:disabled):hover,.jd-shelf-dialog .jd-organizer-bar>.jd-delete-selected:not(:disabled):focus-visible{color:#e06c6c;}
 .jd-batch-delete-list{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px;}
 .jd-batch-delete-chip{display:inline-flex;align-items:center;max-width:100%;padding:3px 9px;border:1px solid var(--shelf-line);border-radius:999px;background:var(--shelf-inset);color:var(--shelf-ink);font-size:12px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .jd-batch-delete-more{color:var(--shelf-muted);}
