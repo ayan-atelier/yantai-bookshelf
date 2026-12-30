@@ -382,7 +382,17 @@ export async function switchNativeChat({
             let prevChat;
             let pretargetedChar = null;
             if (targetName) {
-                if (typeof api.unshallowCharacter === 'function') {
+                const initialChar = context().characters?.[index] || null;
+                const alreadyPointsToTarget = Boolean(
+                    initialChar && initialChar.chat && fileStem(initialChar.chat) === targetName,
+                );
+                // 若角色卡已是完整态（shallow === false）或 char.chat 本就指向目标存档，跳过多余的 unshallowCharacter 网络请求，直接进聊天
+                const needsUnshallow = Boolean(
+                    !alreadyPointsToTarget &&
+                    (!initialChar || initialChar.shallow !== false) &&
+                    typeof api.unshallowCharacter === 'function',
+                );
+                if (needsUnshallow) {
                     try { await api.unshallowCharacter(index); } catch {}
                 }
                 const freshIndex = findIndex();

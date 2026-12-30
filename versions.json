@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.10",
+  "latest": "1.6.11",
   "releases": [
+    {
+      "version": "1.6.11",
+      "branch": "v1.6.11",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.11-helper.json",
+      "sha256": "4d6e9115255153d8b81be508468ab87a18a080d3b874bb90cba53f83ab5ebcb1",
+      "notes": "优化点击存档进入聊天的响应体验：① 点开存档或新建聊天后立即收起存档弹窗并退出书架首页，不再苦等数 MB 大体积聊天与角色卡脚本加载完才关弹窗，避免弹窗冻在屏幕正中遮挡已渲染的正文或原生提示框（若切卡失败仍会自动恢复书架与错误提示）；② 目标存档本就等于角色当前默认存档或角色卡已是完整态时，跳过多余的 unshallowCharacter 网络请求，进一步缩短进聊天等待。"
+    },
     {
       "version": "1.6.10",
       "branch": "v1.6.10",

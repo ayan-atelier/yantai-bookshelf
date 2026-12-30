@@ -498,3 +498,75 @@ test('versions.json catalog and all release helper bundles pass integrity checks
         validateHelper(text, release);
     }
 });
+
+test('switchNativeChat skips redundant unshallowCharacter when char.chat already matches target or is not shallow', async () => {
+    const { switchNativeChat } = await import('../core.js');
+    const entity = { kind: 'char', id: 'fei.png', key: 'char:fei.png' };
+
+    // 1) char.chat already points to targetName ('聊') -> 0 unshallowCharacter calls!
+    let unshallowCalls = 0;
+    let selectedChat = '';
+    const char1 = { avatar: 'fei.png', chat: '聊', shallow: true };
+    const ctx1 = {
+        characters: [char1],
+        characterId: undefined,
+        getCurrentChatId: () => selectedChat,
+        selectCharacterById: async (_idx, opts) => {
+            ctx1.characterId = 0;
+            selectedChat = opts?.chatFile || char1.chat;
+        },
+        openCharacterChat: async name => {
+            selectedChat = name;
+        },
+        saveSettingsDebounced() {},
+    };
+    await switchNativeChat({
+        context: () => ctx1,
+        entity,
+        filename: '聊.jsonl',
+        api: {
+            isChatSaving: false,
+            async unshallowCharacter() {
+                unshallowCalls += 1;
+            },
+            setActiveCharacter() {},
+        },
+        groups: {},
+    });
+    assert.equal(unshallowCalls, 0, 'opening the already-active latest archive should skip redundant unshallowCharacter');
+    assert.equal(selectedChat, '聊');
+
+    // 2) shallow card switching to a different branch archive -> still calls unshallowCharacter before pretargeting
+    let branchUnshallowCalls = 0;
+    let branchSelectedChat = '';
+    const char2 = { avatar: 'fei.png', chat: '旧档', shallow: true };
+    const ctx2 = {
+        characters: [char2],
+        characterId: undefined,
+        getCurrentChatId: () => branchSelectedChat,
+        selectCharacterById: async (_idx, opts) => {
+            ctx2.characterId = 0;
+            branchSelectedChat = opts?.chatFile || char2.chat;
+        },
+        openCharacterChat: async name => {
+            branchSelectedChat = name;
+        },
+        saveSettingsDebounced() {},
+    };
+    await switchNativeChat({
+        context: () => ctx2,
+        entity,
+        filename: '新分支.jsonl',
+        api: {
+            isChatSaving: false,
+            async unshallowCharacter() {
+                branchUnshallowCalls += 1;
+                char2.shallow = false;
+            },
+            setActiveCharacter() {},
+        },
+        groups: {},
+    });
+    assert.equal(branchUnshallowCalls, 1, 'shallow card switching to a different archive should still unshallow first');
+    assert.equal(branchSelectedChat, '新分支');
+});

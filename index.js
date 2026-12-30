@@ -669,9 +669,19 @@ async function safeAction(action) {
 // regex activation and CHAT_CHANGED notifications used by other extensions.
 async function openNative(entity, filename = null) {
     releaseHomeScrollLock?.();
-    await switchNativeChat({ context: ctx, entity, filename, api: await loadCore(), groups: await loadGroups(), openAssistant: async () => (await loadWelcome()).openPermanentAssistantChat() });
+    const wasHomeMounted = Boolean(rootHome?.root?.isConnected);
+    // 先立即收起存档弹窗并让出聊天区，避免大体积聊天记录（数 MB）在切卡/跑脚本期间把弹窗冻在屏幕正中挡住已出现的正文或原生提示框
     document.querySelectorAll('.jd-shelf-dialog[open]').forEach(d => d.close());
-    unmountHome(); invalidateEntityArchive(entity.key);
+    unmountHome();
+    try {
+        await switchNativeChat({ context: ctx, entity, filename, api: await loadCore(), groups: await loadGroups(), openAssistant: async () => (await loadWelcome()).openPermanentAssistantChat() });
+    } catch (error) {
+        if (wasHomeMounted && !hasSelection()) {
+            reconcileHome();
+        }
+        throw error;
+    }
+    invalidateEntityArchive(entity.key);
     lastActiveEntityKey = entity.key;
 }
 
@@ -717,9 +727,18 @@ async function newChat(entity) {
         if (!openedExistingStory) return;
     }
     releaseHomeScrollLock?.();
-    await createNativeChat({ context: ctx, entity, api: await loadCore(), groups: await loadGroups(), openAssistant: async () => (await loadWelcome()).openPermanentAssistantChat() });
+    const wasHomeMounted = Boolean(rootHome?.root?.isConnected);
     document.querySelectorAll('.jd-shelf-dialog[open]').forEach(d => d.close());
-    unmountHome(); invalidateEntityArchive(entity.key);
+    unmountHome();
+    try {
+        await createNativeChat({ context: ctx, entity, api: await loadCore(), groups: await loadGroups(), openAssistant: async () => (await loadWelcome()).openPermanentAssistantChat() });
+    } catch (error) {
+        if (wasHomeMounted && !hasSelection()) {
+            reconcileHome();
+        }
+        throw error;
+    }
+    invalidateEntityArchive(entity.key);
     lastActiveEntityKey = entity.key;
 }
 
