@@ -270,6 +270,106 @@ export function selectedEntityMatches(context, entity) {
     return context.groupId == null && context.characterId != null && context.characters?.[context.characterId]?.avatar === entity.id;
 }
 
+/**
+ * Self-healing busy lock for bookshelf actions.
+ * Prevents a hung host promise (e.g. a third-party CHAT_CHANGED / CHARACTER_MESSAGE_RENDERED
+ * listener stalling selectCharacterById after the chat is already open) from leaving every
+ * bookshelf card permanently dimmed & disabled after closing the chat.
+ */
+export function createBusyLockController({
+    onChange = () => {},
+    isHostSaving = () => false,
+    isInChat = () => false,
+    openStaleMs = 15000,
+    openSavingRecheckMs = 3000,
+    openMaxMs = 60000,
+    openInChatGraceMs = 4000,
+    now = () => Date.now(),
+    setTimer = (fn, ms) => setTimeout(fn, ms),
+    clearTimer = id => clearTimeout(id),
+} = {}) {
+    let active = false;
+    let kind = '';
+    let token = 0;
+    let startedAt = 0;
+    let watchdog = null;
+
+    const clearWatchdog = () => {
+        if (watchdog != null) {
+            clearTimer(watchdog);
+            watchdog = null;
+        }
+    };
+
+    const emitChange = nextActive => {
+        try { onChange(Boolean(nextActive), nextActive ? kind : ''); } catch { /* ignore */ }
+    };
+
+    const releaseInternal = () => {
+        clearWatchdog();
+        const wasActive = active;
+        active = false;
+        kind = '';
+        startedAt = 0;
+        if (wasActive) emitChange(false);
+    };
+
+    const scheduleOpenWatchdog = (expectedToken, delayMs) => {
+        clearWatchdog();
+        if (!Number.isFinite(delayMs) || delayMs <= 0) return;
+        watchdog = setTimer(() => {
+            watchdog = null;
+            if (!active || token !== expectedToken || kind !== 'open') return;
+            const elapsed = now() - startedAt;
+            if (isHostSaving?.() && elapsed < openMaxMs) {
+                scheduleOpenWatchdog(expectedToken, Math.min(openSavingRecheckMs, Math.max(50, openMaxMs - elapsed)));
+                return;
+            }
+            releaseInternal();
+        }, delayMs);
+    };
+
+    return {
+        isBusy() { return active; },
+        getKind() { return kind; },
+        begin(nextKind = 'open') {
+            clearWatchdog();
+            token += 1;
+            active = true;
+            kind = String(nextKind || 'open');
+            startedAt = now();
+            emitChange(true);
+            if (kind === 'open') {
+                scheduleOpenWatchdog(token, openStaleMs);
+            }
+            return token;
+        },
+        end(expectedToken = null) {
+            if (expectedToken !== null && expectedToken !== undefined && expectedToken !== token) {
+                return false;
+            }
+            releaseInternal();
+            return true;
+        },
+        clearStaleOpen({ force = false } = {}) {
+            if (!active || kind !== 'open') return false;
+            if (force) {
+                releaseInternal();
+                return true;
+            }
+            if (isInChat?.() && !isHostSaving?.() && now() - startedAt >= openInChatGraceMs) {
+                releaseInternal();
+                return true;
+            }
+            return false;
+        },
+        reset() {
+            token += 1;
+            releaseInternal();
+        },
+    };
+}
+
 const CHAT_SAVE_IDLE_TIMEOUT_MS = 15000;
 const CHAT_SAVE_POLL_MS = 50;
 const CHAT_SWITCH_RETRY_DELAYS_MS = Object.freeze([400, 800, 1200]);

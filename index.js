@@ -1,4 +1,4 @@
-import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, avatarStem, extractCharacterPrimaryWorld, classifyExclusiveWorldBooks, parseCssColor, resolveShelfSurfaceColors, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTION_IDS, getSortLabel, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches } from './core.js';
+import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, avatarStem, extractCharacterPrimaryWorld, classifyExclusiveWorldBooks, parseCssColor, resolveShelfSurfaceColors, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTION_IDS, getSortLabel, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches, createBusyLockController } from './core.js';
 import { PAGE_SIZES, pageSize, pageWindow, filterFolder, attachOrganizer, shelfView, rememberShelfView, archiveFoldersFor, saveArchiveFolder, setArchiveFolderCollapsed, moveArchiveChats, removeArchiveFolder, pruneArchiveChatAssignment, removeEntityArchiveFolders, groupArchiveRows } from './organizer.js';
 import { BOOKSHELF_VERSION, DEFAULT_REPOSITORY, createVersionManager } from './versions.js';
 import { openVersionDialog } from './version-ui.js';
@@ -650,19 +650,33 @@ function dialog(title, wide = false) {
     return { modal, body, notice, heading, close };
 }
 
-function setBusy(value) {
-    opening = value;
-    document.querySelectorAll('.jd-open-card,.jd-open-chat,.jd-open-native,.jd-new-chat,.jd-delete-chat,.jd-edit-alias,.jd-add-character,.jd-delete-character,.jd-delete-selected,.jd-replace-avatar,#jd-bookshelf-settings button').forEach(el => { el.disabled = value; });
-    document.getElementById('jd-bookshelf-open')?.setAttribute('aria-disabled', String(value));
+function applyBusyUi(value) {
+    opening = Boolean(value);
+    document.querySelectorAll('.jd-open-card,.jd-open-chat,.jd-open-native,.jd-new-chat,.jd-delete-chat,.jd-edit-alias,.jd-add-character,.jd-delete-character,.jd-delete-selected,.jd-replace-avatar,#jd-bookshelf-settings button').forEach(el => { el.disabled = opening; });
+    document.getElementById('jd-bookshelf-open')?.setAttribute('aria-disabled', String(opening));
 }
-async function safeAction(action) {
+const busyLock = createBusyLockController({
+    onChange: value => applyBusyUi(value),
+    isHostSaving: () => Boolean(coreModule?.isChatSaving),
+    isInChat: () => hasSelection(),
+});
+function beginBusy(kind = 'mutate') {
+    return busyLock.begin(kind);
+}
+function endBusy(token = null) {
+    busyLock.end(token);
+}
+async function safeAction(action, { kind = 'open' } = {}) {
+    if (opening) {
+        busyLock.clearStaleOpen({ force: !hasSelection() && Boolean(rootHome?.root?.isConnected) });
+    }
     if (opening) return;
     for (const shell of shells) shell.notice.textContent = '';
     document.querySelectorAll('.jd-shelf-dialog .jd-shelf-notice').forEach(el => { el.textContent = ''; });
-    setBusy(true);
+    const busyToken = beginBusy(kind);
     try { await action(); }
     catch (error) { console.warn('[Bookshelf]', error); report(error.message || t('err.openFallback')); }
-    finally { setBusy(false); }
+    finally { endBusy(busyToken); }
 }
 
 // Always call the native selectors, which own saving, metadata, lore bindings,
@@ -686,6 +700,9 @@ async function openNative(entity, filename = null) {
 }
 
 function choose(entity) {
+    if (opening) {
+        busyLock.clearStaleOpen({ force: !hasSelection() && Boolean(rootHome?.root?.isConnected) });
+    }
     if (opening) return;
     if (entity.kind === 'assistant') return safeAction(() => openNative(entity));
     if (settings().appearance.directOpenLatest) return safeAction(() => openNative(entity));
@@ -946,7 +963,7 @@ function showArchives(entity, cached) {
         const cancel = button(t('common.cancel'), 'jd-secondary-button', () => dModal.close());
         const commit = button(t('archive.batchDeleteConfirm', { count: chosenRows.length }), 'jd-primary-button jd-delete-confirm', async () => {
             if (pending || opening) return;
-            pending = true; setBusy(true); dNotice.textContent = '';
+            pending = true; const busyToken = beginBusy('delete'); dNotice.textContent = '';
             cancel.disabled = commit.disabled = true;
             const closeBtn = dModal.querySelector('.jd-dialog-head button');
             if (closeBtn) closeBtn.disabled = true;
@@ -1022,7 +1039,7 @@ function showArchives(entity, cached) {
             } catch (error) {
                 dNotice.textContent = error?.message || t('deleteChat.failedFallback');
             } finally {
-                pending = false; setBusy(false);
+                pending = false; endBusy(busyToken);
                 cancel.disabled = commit.disabled = false;
                 if (closeBtn) closeBtn.disabled = false;
                 commit.textContent = t('archive.batchDeleteConfirm', { count: chosenRows.length });
@@ -1275,7 +1292,7 @@ function confirmDelete(entity, row, archive, current) {
     const cancel = button(t('common.cancel'), 'jd-secondary-button', () => modal.close());
     const commit = button(t('deleteChat.confirm'), 'jd-primary-button jd-delete-confirm', async () => {
         if (pending || opening) return;
-        pending = true; setBusy(true); notice.textContent = '';
+        pending = true; const busyToken = beginBusy('delete'); notice.textContent = '';
         cancel.disabled = commit.disabled = true;
         const close = modal.querySelector('.jd-dialog-head button'); close.disabled = true;
         commit.textContent = t('deleteChat.deleting');
@@ -1305,7 +1322,7 @@ function confirmDelete(entity, row, archive, current) {
                 report(message);
             }
         } finally {
-            pending = false; setBusy(false); cancel.disabled = commit.disabled = close.disabled = false; commit.textContent = t('deleteChat.confirm');
+            pending = false; endBusy(busyToken); cancel.disabled = commit.disabled = close.disabled = false; commit.textContent = t('deleteChat.confirm');
         }
     });
     modal.addEventListener('cancel', event => { if (pending) event.preventDefault(); });
@@ -1618,7 +1635,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
     // 彻底避免清空 #chat、卸载书架 DOM、反复等待重载导致的卡顿和删卡后白屏问题。
     if (!isActiveCard) {
         pendingHomeScrollAnchor = wasOnHomeShelf ? savedHomeAnchor : null;
-        setBusy(true);
+        const busyToken = beginBusy('delete');
         try {
             // 删除前先对浅加载角色卡执行 unshallowCharacter，确保 CHARACTER_DELETED 事件携带完整的 data.extensions.world，
             // 让「删除角色卡时删除绑定的主要世界书」等第三方监听脚本能拿到主世界书名并照常联动删除。
@@ -1679,7 +1696,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
             reconcileHome();
             report(error.message || t('deleteChar.failedFallback'));
         } finally {
-            setBusy(false);
+            endBusy(busyToken);
         }
         return;
     }
@@ -1690,7 +1707,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
     }
     if (wasOnHomeShelf) preservingHomeDelete = true;
     pendingHomeScrollAnchor = savedHomeAnchor;
-    setBusy(true);
+    const activeDeleteBusyToken = beginBusy('delete');
     try {
         const deleted = await api.deleteCharacter(entity.id, { deleteChats });
         if (!deleted) throw new Error(t('deleteChar.busyError'));
@@ -1732,7 +1749,7 @@ async function deleteCharacterFromShelf(entity, archive, initialHomeAnchor = nul
         report(error.message || t('deleteChar.failedFallback'));
     } finally {
         preservingHomeDelete = false;
-        setBusy(false);
+        endBusy(activeDeleteBusyToken);
     }
 }
 
@@ -1820,7 +1837,7 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
             : { chatTop: 0, docTop: 0 };
 
         pendingHomeScrollAnchor = wasOnHomeShelf ? savedHomeAnchor : null;
-        setBusy(true);
+        const batchBusyToken = beginBusy('delete');
         const succeeded = [];
         const failed = [];
         let deletedActiveCard = false;
@@ -1966,7 +1983,7 @@ async function batchDeleteCharactersFromShelf(selectedKeys, shell) {
             commit.textContent = t('batchDelete.confirmBtn', { count: charTargets.length });
             running = false;
         } finally {
-            setBusy(false);
+            endBusy(batchBusyToken);
         }
     });
 
@@ -2012,7 +2029,7 @@ function editCrop(entity) {
             await replaceCharacterAvatar(entity, file);
             modal.close();
             globalThis.toastr?.success(t('crop.replacedToast'), t('brand.name'));
-        });
+        }, { kind: 'mutate' });
     });
     const coverActions = element('div', 'jd-cover-actions'); coverActions.append(replace, replaceInput);
     body.append(coverActions, button(t('crop.save'), 'jd-primary-button', () => { settings().crops[entity.key] = values; save(); for (const shell of shells) shell.draw(); modal.close(); }));
@@ -2752,7 +2769,12 @@ function reconcileHome() {
         if (entry.parentElement !== shortcuts) shortcuts.append(entry);
     } else returnButton?.remove();
     if (!eligible || dismissedHome) { unmountHome(); return; }
-    if (rootHome?.root.isConnected) { syncHomeComposerClass(true); return; }
+    busyLock.clearStaleOpen({ force: true });
+    if (rootHome?.root.isConnected) {
+        syncHomeComposerClass(true);
+        if (!opening) applyBusyUi(false);
+        return;
+    }
     galleryVisitEpoch += 1;
     visitCoverPicks.clear();
     unmountHome(); rootHome = createShelf(true); chat.prepend(rootHome.root);
@@ -2956,6 +2978,9 @@ function openShelf() {
         report(t('drawer.disabledReport'));
         return;
     }
+    if (opening) {
+        busyLock.clearStaleOpen({ force: !hasSelection() });
+    }
     if (opening) { report(t('drawer.busyReport')); return; }
     if (!hasSelection() && settings().enabled && document.querySelector('#chat .welcomePanel')) { restoreHome(); return; }
     if (rootHome?.root.isConnected) { document.getElementById('chat').scrollTop = 0; rootHome.root.querySelector('.jd-search').focus(); return; }
@@ -3065,6 +3090,9 @@ export function onEnable() {
     });
     subscribe(types.CHAT_CHANGED, () => {
         dismissedHome = false;
+        if (!hasSelection()) {
+            busyLock.clearStaleOpen({ force: true });
+        }
         const nextKey = activeEntityKeyFromContext();
         invalidateEntityArchive(lastActiveEntityKey);
         invalidateEntityArchive(nextKey);
@@ -3120,6 +3148,7 @@ export function onEnable() {
 }
 export function onDisable() {
     enabledRuntime = false;
+    busyLock.reset();
     releaseHomeScrollLock?.();
     pendingHomeScrollAnchor = null;
     if (onExternalGalleryUpdated) {

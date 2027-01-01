@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.11",
+  "latest": "1.6.12",
   "releases": [
+    {
+      "version": "1.6.12",
+      "branch": "v1.6.12",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.12-helper.json",
+      "sha256": "ab50147ab8b7915d39c918fa7f26930f90c078146d44cbe451e8c7c26c0aab4d",
+      "notes": "修复关闭对话返回角色书架后，全部卡片变成浅色且点不进去的问题：将全局打开忙碌锁升级为按操作类型（打开/删除/编辑）与递增令牌隔离的可自愈锁，当进卡期间第三方事件监听挂起未返回时，一旦关闭对话回到首页或书架重新挂载立即自动解开陈旧打开锁并恢复所有卡片可点（同时不误解正在进行的删档/删卡锁，并补齐超时看门狗兜底）。"
+    },
     {
       "version": "1.6.11",
       "branch": "v1.6.11",

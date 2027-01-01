@@ -23,6 +23,7 @@ import {
     classifyExclusiveWorldBooks,
     parseCssColor,
     resolveShelfSurfaceColors,
+    createBusyLockController,
     displayChatName,
     entitiesFromContext,
     filterEntities,
@@ -569,4 +570,77 @@ test('switchNativeChat skips redundant unshallowCharacter when char.chat already
     });
     assert.equal(branchUnshallowCalls, 1, 'shallow card switching to a different archive should still unshallow first');
     assert.equal(branchSelectedChat, '新分支');
+});
+
+test('createBusyLockController self-heals stale open lock on chat close / home remount / watchdog without touching delete lock', () => {
+    let clock = 1000;
+    let hostSaving = false;
+    let inChat = false;
+    const states = [];
+    const timers = new Map();
+    let nextTimerId = 1;
+
+    const lock = createBusyLockController({
+        onChange: (busy, kind) => states.push([busy, kind]),
+        isHostSaving: () => hostSaving,
+        isInChat: () => inChat,
+        openStaleMs: 15000,
+        openSavingRecheckMs: 3000,
+        openMaxMs: 60000,
+        openInChatGraceMs: 4000,
+        now: () => clock,
+        setTimer: (fn, ms) => {
+            const id = nextTimerId++;
+            timers.set(id, { fn, due: clock + ms });
+            return id;
+        },
+        clearTimer: id => timers.delete(id),
+    });
+
+    // 1) Stale open lock left behind by a hung selectCharacterById/CHAT_CHANGED listener
+    const tok1 = lock.begin('open');
+    assert.equal(lock.isBusy(), true);
+    assert.equal(lock.getKind(), 'open');
+
+    // User closes chat -> CHAT_CHANGED (!hasSelection) or reconcileHome forces clearStaleOpen
+    assert.equal(lock.clearStaleOpen({ force: true }), true);
+    assert.equal(lock.isBusy(), false);
+    assert.deepEqual(states.slice(-2), [[true, 'open'], [false, '']]);
+
+    // Later, a new delete starts; the old hung open promise finally settles and calls end(tok1) -> MUST NOT clear delete lock!
+    const tokDel = lock.begin('delete');
+    assert.equal(lock.end(tok1), false, 'stale token must never clear a newer lock');
+    assert.equal(lock.isBusy(), true);
+    assert.equal(lock.getKind(), 'delete');
+
+    // Closing active chat during deleteChat/deleteCharacter must NEVER prematurely release a delete lock
+    assert.equal(lock.clearStaleOpen({ force: true }), false, 'force clearStaleOpen must leave delete lock untouched');
+    assert.equal(lock.isBusy(), true);
+    assert.equal(lock.end(tokDel), true);
+    assert.equal(lock.isBusy(), false);
+
+    // 2) Watchdog defers while host is genuinely saving a huge chat, then auto-releases once saving finishes
+    lock.begin('open');
+    hostSaving = true;
+    clock += 15000;
+    for (const [id, t] of [...timers.entries()]) {
+        if (t.due <= clock) { timers.delete(id); t.fn(); }
+    }
+    assert.equal(lock.isBusy(), true, 'watchdog should defer while host is still saving');
+
+    hostSaving = false;
+    clock += 3000;
+    for (const [id, t] of [...timers.entries()]) {
+        if (t.due <= clock) { timers.delete(id); t.fn(); }
+    }
+    assert.equal(lock.isBusy(), false, 'watchdog should auto-release stale open lock once host is idle');
+
+    // 3) Already settled inside a chat for >4s -> opening bookshelf modal recovers stale open lock
+    inChat = true;
+    lock.begin('open');
+    clock += 1000;
+    assert.equal(lock.clearStaleOpen({ force: false }), false, 'within grace window keeps open lock');
+    clock += 3500;
+    assert.equal(lock.clearStaleOpen({ force: false }), true, 'past grace window inside chat clears stale open lock');
+    assert.equal(lock.isBusy(), false);
 });
