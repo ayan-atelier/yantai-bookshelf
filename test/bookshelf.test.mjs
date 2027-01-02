@@ -24,6 +24,7 @@ import {
     parseCssColor,
     resolveShelfSurfaceColors,
     createBusyLockController,
+    deleteNativeChat,
     displayChatName,
     entitiesFromContext,
     filterEntities,
@@ -643,4 +644,74 @@ test('createBusyLockController self-heals stale open lock on chat close / home r
     clock += 3500;
     assert.equal(lock.clearStaleOpen({ force: false }), true, 'past grace window inside chat clears stale open lock');
     assert.equal(lock.isBusy(), false);
+});
+
+test('v1.6.13 archive delete stays inside archive dialog and batch delete survives CHAT_DELETED revision bumps', async () => {
+    // 1) Verify index.js defines entityForKey, refreshes archive dialog in place, and guards batch delete with isDialogAlive
+    const indexSrc = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(indexSrc, /function entityForKey\s*\(/, 'index.js must define entityForKey so reopen never throws ReferenceError');
+    assert.match(indexSrc, /const isDialogAlive\s*=/, 'showArchives must expose isDialogAlive independent of cardsRevision bumps');
+    assert.match(indexSrc, /isCurrent:\s*\(\)\s*=>\s*isDialogAlive\(\)\s*&&\s*dModal\.open/, 'batch delete must not abort when its own CHAT_DELETED increments cardsRevision');
+    assert.match(indexSrc, /applyDeletedFiles\(latestFiles,\s*\{\s*keepOrganizing:\s*true\s*\}\)/, 'batch delete refreshes archive dialog in place without bouncing back to home');
+
+    // 2) Sequential multi-archive deleteNativeChat loop succeeds across 3 chats even when CHAT_DELETED bumps external revision each time
+    let serverFiles = ['chat-1', 'chat-2', 'chat-3', 'chat-4'];
+    let externalRevision = 1;
+    const listeners = new Map();
+    const eventSource = {
+        on(type, fn) {
+            if (!listeners.has(type)) listeners.set(type, new Set());
+            listeners.get(type).add(fn);
+        },
+        removeListener(type, fn) {
+            listeners.get(type)?.delete(fn);
+        },
+        emit(type, payload) {
+            for (const fn of [...(listeners.get(type) || [])]) fn(payload);
+        },
+    };
+    // Simulate bookshelf global CHAT_DELETED listener bumping cardsRevision on every deleted file
+    eventSource.on('chat_deleted', () => {
+        externalRevision += 1;
+    });
+
+    const entity = { kind: 'char', id: 'alice.png', key: 'char:alice.png', name: 'Alice' };
+    const hostCtx = {
+        characterId: undefined,
+        groupId: undefined,
+        characters: [{ avatar: 'alice.png', name: 'Alice', chat: 'chat-4' }],
+        eventTypes: { CHAT_DELETED: 'chat_deleted' },
+        eventSource,
+        getCurrentChatId: () => undefined,
+    };
+    const api = {
+        is_send_press: false,
+        isChatSaving: false,
+        async deleteCharacterChatByName(_chid, filename) {
+            serverFiles = serverFiles.filter(name => name !== filename);
+            eventSource.emit('chat_deleted', filename);
+        },
+    };
+    const groups = { is_group_generating: false };
+    const listFiles = async () => serverFiles.map(name => ({ name, date: 0, messages: null }));
+
+    const dialogOpen = true;
+    const deleted = [];
+    for (const name of ['chat-1', 'chat-2', 'chat-3']) {
+        const res = await deleteNativeChat({
+            context: () => hostCtx,
+            entity,
+            filename: name,
+            api,
+            groups,
+            listFiles,
+            isCurrent: () => dialogOpen && hostCtx.characters.some(c => c.avatar === entity.id),
+            isEnabled: () => true,
+        });
+        deleted.push(name);
+        assert.equal(res.closedCurrent, false);
+    }
+    assert.deepEqual(deleted, ['chat-1', 'chat-2', 'chat-3'], 'all 3 selected archives must be deleted sequentially');
+    assert.deepEqual(serverFiles, ['chat-4'], 'remaining unselected archive stays intact');
+    assert.equal(externalRevision, 4, 'CHAT_DELETED bumped revision after every item without breaking subsequent deletions');
 });

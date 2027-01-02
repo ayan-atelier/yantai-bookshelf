@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.12",
+  "latest": "1.6.13",
   "releases": [
+    {
+      "version": "1.6.13",
+      "branch": "v1.6.13",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.13-helper.json",
+      "sha256": "7afa501e0e4d5bec974b76a114cd33236a8f8d34b723f85f1683dd419667c311",
+      "notes": "修复在书架首页删除存档时每删一个都退出存档页回到首页、以及批量删除只能删掉第 1 个的问题：① 补齐遗漏的 entityForKey 查找函数，彻底消除删档后重开弹窗报错退出；② 单删与批量删除非当前聊天存档改为原地刷新列表并保持滚动位置与整理态，不再关闭重开存档弹窗；③ 批量删除循环改用弹窗与实体实时存活校验，不再被上一份存档触发的 CHAT_DELETED 版本自增中断，勾选多份存档可一次连续删干净。"
+    },
     {
       "version": "1.6.12",
       "branch": "v1.6.12",

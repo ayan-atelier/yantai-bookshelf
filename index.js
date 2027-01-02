@@ -356,6 +356,9 @@ function charFor(entity) {
     return characterIndex.get(entity.id);
 }
 function groupFor(entity) { return (ctx().groups || []).find(g => String(g.id) === entity.id); }
+function entityForKey(key) {
+    return entitiesFromContext(ctx(), assistantAvatar()).find(item => item.key === key) || null;
+}
 
 async function request(path, body) {
     const controller = new AbortController();
@@ -862,8 +865,9 @@ function showArchives(entity, cached) {
     const openedHomeAnchor = rootHome?.root?.isConnected ? captureHomeScrollAnchor() : null;
     const { modal, body, notice } = dialog(entity.name);
     modal.classList.add('jd-archives-dialog'); modal.dataset.entity = entity.key;
-    const revision = cardsRevision;
-    const current = () => enabledRuntime && revision === cardsRevision && modal.isConnected && modal.open;
+    let revision = cardsRevision;
+    const isDialogAlive = () => enabledRuntime && modal.isConnected && modal.open && Boolean(entityForKey(entity.key));
+    const current = () => isDialogAlive() && revision === cardsRevision;
     const top = element('div', 'jd-archive-toolbar');
     const sub = element('p', 'jd-dialog-intro', t('archive.loading'));
     const topActions = element('div', 'jd-archive-toolbar-actions');
@@ -933,8 +937,37 @@ function showArchives(entity, cached) {
         input.focus();
     };
 
+    const applyDeletedFiles = (nextFiles, { keepOrganizing = false } = {}) => {
+        revision = cardsRevision;
+        if (Array.isArray(nextFiles)) {
+            rows = mergeDetails(nextFiles, rows || []);
+            if (!keepOrganizing || rows.length === 0) {
+                organizing = false;
+                selected.clear();
+            }
+            fileCache.set(entity.key, nextFiles);
+            const missingDetails = rows.some(r => r.messages == null || r.preview === undefined);
+            detailsState = missingDetails && rows.length ? 'loading' : 'ready';
+            draw();
+            if (missingDetails && rows.length) {
+                const id = ++requestId;
+                getDetails(entity, nextFiles).then(details => {
+                    if (isDialogAlive() && id === requestId) { rows = details; detailsState = 'ready'; draw(); }
+                }).catch(() => {
+                    if (isDialogAlive() && id === requestId) { detailsState = 'error'; draw(); }
+                });
+            }
+        } else {
+            if (!keepOrganizing) {
+                organizing = false;
+                selected.clear();
+            }
+            void load(true);
+        }
+    };
+
     const confirmDeleteSelected = () => {
-        if (opening || !current() || !selected.size || !rows?.length) return;
+        if (opening || !isDialogAlive() || !selected.size || !rows?.length) return;
         const chosenRows = rows.filter(r => selected.has(r.name));
         if (!chosenRows.length) return;
         const { modal: dModal, body: dBody, notice: dNotice } = dialog(t('archive.batchDeleteTitle', { count: chosenRows.length }));
@@ -991,7 +1024,7 @@ function showArchives(entity, cached) {
                             api,
                             groups,
                             listFiles: readDeletionFiles,
-                            isCurrent: () => current() && dModal.open,
+                            isCurrent: () => isDialogAlive() && dModal.open,
                             isEnabled: () => enabledRuntime,
                         });
                         delete s.aliases[aliasKey(entity.key, row.name)];
@@ -1017,12 +1050,16 @@ function showArchives(entity, cached) {
                 if (enabledRuntime && samePlace) {
                     const scrollTop = modal.scrollTop;
                     dModal.close();
-                    modal.close();
-                    const next = entityForKey(entity.key);
-                    if (next) {
-                        showArchives(next, Array.isArray(latestFiles) ? latestFiles : undefined);
-                        const updated = [...document.querySelectorAll('.jd-archives-dialog[open]')].find(d => d.dataset.entity === entity.key);
-                        if (updated) updated.scrollTop = scrollTop;
+                    if (modal.isConnected && modal.open) {
+                        applyDeletedFiles(latestFiles, { keepOrganizing: true });
+                        modal.scrollTop = scrollTop;
+                    } else {
+                        const next = entityForKey(entity.key);
+                        if (next) {
+                            showArchives(next, Array.isArray(latestFiles) ? latestFiles : undefined);
+                            const updated = [...document.querySelectorAll('.jd-archives-dialog[open]')].find(d => d.dataset.entity === entity.key);
+                            if (updated) updated.scrollTop = scrollTop;
+                        }
                     }
                     if (failedNames.length > 0) {
                         globalThis.toastr?.warning(
@@ -1142,7 +1179,7 @@ function showArchives(entity, cached) {
         if (!organizing) {
             const tools = element('div', 'jd-save-tools');
             const edit = button('✎', 'jd-icon-button jd-edit-alias', () => editAlias(entity, row, draw), t('archive.editAliasTitle'));
-            const remove = button('', 'jd-icon-button jd-delete-chat', () => confirmDelete(entity, row, modal, current), t('archive.deleteChatTitle'));
+            const remove = button('', 'jd-icon-button jd-delete-chat', () => confirmDelete(entity, row, modal, isDialogAlive, files => applyDeletedFiles(files, { keepOrganizing: false })), t('archive.deleteChatTitle'));
             remove.innerHTML = TRASH_ICON_SVG; edit.disabled = remove.disabled = opening;
             tools.append(edit, remove); item.append(tools);
         }
@@ -1274,8 +1311,8 @@ function showArchives(entity, cached) {
     body.append(foot); draw(); void load();
 }
 
-function confirmDelete(entity, row, archive, current) {
-    if (opening || !current()) return;
+function confirmDelete(entity, row, archive, isAlive, onDeleted = null) {
+    if (opening || !isAlive()) return;
     const { modal, body, notice } = dialog(t('deleteChat.title'));
     modal.classList.add('jd-delete-dialog');
     const name = displayChatName(entity, row, settings().aliases);
@@ -1297,19 +1334,25 @@ function confirmDelete(entity, row, archive, current) {
         const close = modal.querySelector('.jd-dialog-head button'); close.disabled = true;
         commit.textContent = t('deleteChat.deleting');
         try {
-            const result = await deleteNativeChat({ context: ctx, entity, filename: row.name, api: await loadCore(), groups: await loadGroups(), listFiles: readDeletionFiles, isCurrent: () => current() && modal.open, isEnabled: () => enabledRuntime });
+            const result = await deleteNativeChat({ context: ctx, entity, filename: row.name, api: await loadCore(), groups: await loadGroups(), listFiles: readDeletionFiles, isCurrent: () => isAlive() && modal.open, isEnabled: () => enabledRuntime });
             const s = settings(); delete s.aliases[aliasKey(entity.key, row.name)]; pruneArchiveChatAssignment(s, entity.key, row.name); save();
             invalidateArchiveData(); counts.set(entity.key, result.files.length);
             for (const shell of shells) shell.draw(); updateCounts(entity.key, result.files.length);
             const samePlace = result.closedCurrent ? !hasSelection() : location() === originalLocation;
             if (enabledRuntime && samePlace) {
                 const scrollTop = archive.scrollTop;
-                modal.close(); archive.close();
-                const next = entityForKey(entity.key);
-                if (next) {
-                    showArchives(next, result.files);
-                    const updated = [...document.querySelectorAll('.jd-archives-dialog[open]')].find(d => d.dataset.entity === entity.key);
-                    if (updated) updated.scrollTop = scrollTop;
+                modal.close();
+                if (archive.isConnected && archive.open && typeof onDeleted === 'function') {
+                    onDeleted(result.files);
+                    archive.scrollTop = scrollTop;
+                } else {
+                    if (archive.open) archive.close();
+                    const next = entityForKey(entity.key);
+                    if (next) {
+                        showArchives(next, result.files);
+                        const updated = [...document.querySelectorAll('.jd-archives-dialog[open]')].find(d => d.dataset.entity === entity.key);
+                        if (updated) updated.scrollTop = scrollTop;
+                    }
                 }
                 globalThis.toastr?.success(t('deleteChat.deletedToast'), t('brand.name'));
             }
