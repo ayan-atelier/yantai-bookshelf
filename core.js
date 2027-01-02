@@ -98,6 +98,7 @@ export function createArchiveCache({ ttl = 300000, now = () => Date.now() } = {}
             pending.set(key, result);
             return result;
         },
+        set(key, value) { values.set(key, { value, time: now() }); pending.delete(key); },
         delete(key) { values.delete(key); pending.delete(key); },
         clear() { revision++; values.clear(); pending.clear(); },
     };

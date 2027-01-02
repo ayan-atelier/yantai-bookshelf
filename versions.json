@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.13",
+  "latest": "1.6.14",
   "releases": [
+    {
+      "version": "1.6.14",
+      "branch": "v1.6.14",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.14-helper.json",
+      "sha256": "689f53b7fc764f118d87e756977e0f8c72633348592dda3b09610d521bcee4e7",
+      "notes": "热修 v1.6.13 删除存档原地刷新时报错「fileCache.set is not a function」的问题：为 createArchiveCache 补齐 set(key, value) 写入方法，单删与批量删除存档后无缝原地刷新列表且零报错。"
+    },
     {
       "version": "1.6.13",
       "branch": "v1.6.13",

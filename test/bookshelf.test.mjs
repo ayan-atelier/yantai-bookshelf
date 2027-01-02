@@ -23,6 +23,7 @@ import {
     classifyExclusiveWorldBooks,
     parseCssColor,
     resolveShelfSurfaceColors,
+    createArchiveCache,
     createBusyLockController,
     deleteNativeChat,
     displayChatName,
@@ -714,4 +715,9 @@ test('v1.6.13 archive delete stays inside archive dialog and batch delete surviv
     assert.deepEqual(deleted, ['chat-1', 'chat-2', 'chat-3'], 'all 3 selected archives must be deleted sequentially');
     assert.deepEqual(serverFiles, ['chat-4'], 'remaining unselected archive stays intact');
     assert.equal(externalRevision, 4, 'CHAT_DELETED bumped revision after every item without breaking subsequent deletions');
+
+    // 3) Verify createArchiveCache exposes set() used by applyDeletedFiles in-place archive refresh
+    const cache = createArchiveCache();
+    cache.set('char:alice.png', [{ name: 'chat-4' }]);
+    assert.deepEqual(cache.peek('char:alice.png'), [{ name: 'chat-4' }]);
 });
