@@ -23,6 +23,7 @@ import {
     classifyExclusiveWorldBooks,
     parseCssColor,
     resolveShelfSurfaceColors,
+    enhanceNativePersonaSelectionPopups,
     createArchiveCache,
     createBusyLockController,
     deleteNativeChat,
@@ -720,4 +721,119 @@ test('v1.6.13 archive delete stays inside archive dialog and batch delete surviv
     const cache = createArchiveCache();
     cache.set('char:alice.png', [{ name: 'chat-4' }]);
     assert.deepEqual(cache.peek('char:alice.png'), [{ name: 'chat-4' }]);
+});
+
+test('v1.6.15 enhanceNativePersonaSelectionPopups renders note + name under native multi-persona avatars and deduplicates across Yantai plugins', () => {
+    const makeNode = (tagName = 'div', props = {}) => {
+        const classSet = new Set(String(props.className || '').split(/\s+/).filter(Boolean));
+        const node = {
+            tagName: String(tagName).toUpperCase(),
+            nodeType: 1,
+            dataset: { ...(props.dataset || {}) },
+            title: props.title || '',
+            textContent: props.textContent || '',
+            children: [],
+            parentNode: null,
+            listeners: new Map(),
+            classList: {
+                add(...cs) { cs.forEach(c => classSet.add(c)); },
+                remove(...cs) { cs.forEach(c => classSet.delete(c)); },
+                contains(c) { return classSet.has(c); },
+            },
+            get className() { return [...classSet].join(' '); },
+            set className(v) {
+                classSet.clear();
+                String(v || '').split(/\s+/).filter(Boolean).forEach(c => classSet.add(c));
+            },
+            getAttribute(k) {
+                if (k === 'data-pid') return this.dataset.pid ?? null;
+                if (k === 'data-type') return this.dataset.type ?? null;
+                return null;
+            },
+            appendChild(child) {
+                if (child.parentNode && child.parentNode !== this) {
+                    const idx = child.parentNode.children.indexOf(child);
+                    if (idx >= 0) child.parentNode.children.splice(idx, 1);
+                }
+                child.parentNode = this;
+                this.children.push(child);
+                return child;
+            },
+            insertBefore(newChild, refChild) {
+                newChild.parentNode = this;
+                const idx = this.children.indexOf(refChild);
+                if (idx >= 0) this.children.splice(idx, 0, newChild);
+                else this.children.push(newChild);
+                return newChild;
+            },
+            addEventListener(type, fn) {
+                if (!this.listeners.has(type)) this.listeners.set(type, []);
+                this.listeners.get(type).push(fn);
+            },
+            dispatchEvent(ev) {
+                for (const fn of this.listeners.get(ev.type) || []) fn(ev);
+                return true;
+            },
+            click() { this.dispatchEvent({ type: 'click', shiftKey: false }); },
+            closest(sel) {
+                let cur = this;
+                while (cur) {
+                    if (sel === '.popup' && cur.classList.contains('popup')) return cur;
+                    cur = cur.parentNode;
+                }
+                return null;
+            },
+            querySelector() { return null; },
+            querySelectorAll(sel) {
+                const out = [];
+                const walk = n => {
+                    for (const ch of n.children || []) {
+                        if (sel === '.persona-list' && ch.classList.contains('persona-list')) out.push(ch);
+                        else if (sel === '.popup .persona-list' && ch.classList.contains('persona-list') && ch.closest('.popup')) out.push(ch);
+                        else if (sel === '.avatar[data-type="persona"][data-pid]' && ch.classList.contains('avatar') && ch.dataset.type === 'persona' && ch.dataset.pid) out.push(ch);
+                        walk(ch);
+                    }
+                };
+                walk(this);
+                return out;
+            },
+        };
+        return node;
+    };
+
+    const doc = { nodeType: 9, createElement: tag => makeNode(tag) };
+    const popup = makeNode('dialog', { className: 'popup' });
+    popup.ownerDocument = doc;
+    const list = makeNode('div', { className: 'persona-list avatars_inline avatars_multiline' });
+    list.ownerDocument = doc;
+    popup.appendChild(list);
+
+    const av1 = makeNode('div', { className: 'avatar interactable', dataset: { type: 'persona', pid: 'u1.png', result: '100' }, title: '[Persona] 清砚' });
+    const av2 = makeNode('div', { className: 'avatar interactable', dataset: { type: 'persona', pid: 'u2.png', result: '101' }, title: '[Persona] 吐司' });
+    av1.ownerDocument = av2.ownerDocument = doc;
+    list.appendChild(av1);
+    list.appendChild(av2);
+
+    let clicks = 0;
+    av1.addEventListener('click', () => { clicks += 1; });
+
+    const fakeCtx = {
+        powerUserSettings: {
+            personas: { 'u1.png': '清砚', 'u2.png': '吐司' },
+            persona_descriptions: { 'u1.png': { title: '古风线' }, 'u2.png': { title: '' } },
+        },
+    };
+    syncActiveLang('zh', { ignoreUrlOverride: true });
+    assert.equal(enhanceNativePersonaSelectionPopups(popup, fakeCtx), 2);
+    assert.equal(list.dataset.ytPersonaPopupNotes, '1');
+    assert.equal(list.children[0].children[1].children[0].textContent, '古风线');
+    assert.equal(list.children[0].children[1].children[1].textContent, '清砚');
+    assert.equal(list.children[1].children[1].children[0].textContent, '吐司');
+    assert.equal(list.children[1].children[1].classList.contains('is-name-only'), true);
+
+    for (const fn of list.children[0].children[1].listeners.get('click') || []) fn({ stopPropagation() {} });
+    assert.equal(clicks, 1);
+
+    // Cross-plugin idempotency: already stamped by Persona Studio or Bookshelf -> 0
+    assert.equal(enhanceNativePersonaSelectionPopups(popup, fakeCtx), 0);
 });

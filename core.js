@@ -1001,3 +1001,106 @@ export function resolveShelfSurfaceColors({ inkColor = '', panelColor = '', chat
         muted: lightMutedIfNeeded(),
     };
 }
+
+/**
+ * Enhance SillyTavern's native multi-persona selection popup ("Select Persona" / "Persona Connections")
+ * by showing each persona's note (title) and name directly underneath its avatar thumbnail.
+ * Idempotent across Yantai plugins via `data-yt-persona-popup-notes="1"`.
+ */
+export function enhanceNativePersonaSelectionPopups(rootNode = globalThis.document, context = null, { notePrefix = '' } = {}) {
+    if (!rootNode || typeof rootNode !== 'object') return 0;
+    const doc = rootNode.ownerDocument || (rootNode.nodeType === 9 ? rootNode : globalThis.document);
+    if (!doc || typeof doc.createElement !== 'function') return 0;
+
+    const lists = [];
+    const pushUnique = el => {
+        if (el && !lists.includes(el)) lists.push(el);
+    };
+    if (rootNode.classList?.contains?.('persona-list') && rootNode.closest?.('.popup')) {
+        pushUnique(rootNode);
+    }
+    if (typeof rootNode.querySelectorAll === 'function') {
+        const isPopup = Boolean(rootNode.classList?.contains?.('popup'));
+        const selector = isPopup ? '.persona-list' : '.popup .persona-list';
+        for (const el of rootNode.querySelectorAll(selector)) pushUnique(el);
+    }
+    if (!lists.length) return 0;
+
+    const ctx = context || globalThis.SillyTavern?.getContext?.() || {};
+    const powerUser = ctx?.powerUserSettings || {};
+    const personasMap = powerUser.personas && typeof powerUser.personas === 'object' ? powerUser.personas : {};
+    const descMap = powerUser.persona_descriptions && typeof powerUser.persona_descriptions === 'object' ? powerUser.persona_descriptions : {};
+    const labelPrefix = notePrefix || (getActiveLang() === 'en' ? 'Note: ' : '备注：');
+
+    let enhancedCount = 0;
+    for (const list of lists) {
+        if (list.dataset?.ytPersonaPopupNotes === '1') continue;
+        const avatars = typeof list.querySelectorAll === 'function'
+            ? [...list.querySelectorAll('.avatar[data-type="persona"][data-pid]')]
+            : [];
+        if (!avatars.length) continue;
+
+        if (list.dataset) list.dataset.ytPersonaPopupNotes = '1';
+        list.classList?.add?.('ytps-native-persona-picker-list');
+
+        for (const avatar of avatars) {
+            if (!avatar?.parentNode || avatar.parentNode.classList?.contains?.('ytps-popup-persona-item')) continue;
+            const pid = String(avatar.dataset?.pid || avatar.getAttribute?.('data-pid') || '').trim();
+            if (!pid) continue;
+            const name = String(personasMap[pid] || avatar.querySelector?.('img')?.getAttribute?.('alt') || '').trim();
+            const note = String(descMap[pid]?.title || '').trim();
+            if (!name && !note) continue;
+
+            if (note) {
+                const curTitle = String(avatar.title || '');
+                if (!curTitle.includes(note)) {
+                    avatar.title = curTitle ? `${curTitle}\n${labelPrefix}${note}` : `${name || pid}\n${labelPrefix}${note}`;
+                }
+            }
+
+            const item = doc.createElement('div');
+            item.className = 'ytps-popup-persona-item';
+            const caption = doc.createElement('div');
+            const hasDistinctNote = Boolean(note && note !== name);
+            caption.className = 'ytps-popup-persona-caption' + (hasDistinctNote ? '' : ' is-name-only');
+            caption.title = hasDistinctNote ? (name ? `${note} (${name})` : note) : (name || note);
+
+            if (hasDistinctNote) {
+                const noteEl = doc.createElement('span');
+                noteEl.className = 'ytps-popup-persona-note';
+                noteEl.textContent = note;
+                caption.appendChild(noteEl);
+                if (name) {
+                    const nameEl = doc.createElement('span');
+                    nameEl.className = 'ytps-popup-persona-name';
+                    nameEl.textContent = name;
+                    caption.appendChild(nameEl);
+                }
+            } else {
+                const nameEl = doc.createElement('span');
+                nameEl.className = 'ytps-popup-persona-name';
+                nameEl.textContent = name || note;
+                caption.appendChild(nameEl);
+            }
+
+            caption.addEventListener?.('click', ev => {
+                ev?.stopPropagation?.();
+                if (typeof globalThis.MouseEvent === 'function' && typeof avatar.dispatchEvent === 'function') {
+                    avatar.dispatchEvent(new globalThis.MouseEvent('click', {
+                        bubbles: true,
+                        cancelable: true,
+                        shiftKey: Boolean(ev?.shiftKey),
+                    }));
+                } else {
+                    avatar.click?.();
+                }
+            });
+
+            avatar.parentNode.insertBefore(item, avatar);
+            item.appendChild(avatar);
+            item.appendChild(caption);
+            enhancedCount += 1;
+        }
+    }
+    return enhancedCount;
+}

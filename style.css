@@ -439,3 +439,11 @@ body.jd-bookshelf-home-active.jd-bookshelf-hide-composer:not(.stm-show-home-comp
 }
 .jd-shelf-dialog[data-jd-lang="en"] .jd-crop-label{grid-template-columns:6.5em minmax(0,1fr);}
 .jd-shelf-dialog[data-jd-lang="en"] .jd-dialog-head h2{font-size:19px!important;font-weight:600!important;}
+/* Enhance SillyTavern native multi-persona picker popup ("Select Persona"): show note + name under avatars */
+.popup .persona-list.ytps-native-persona-picker-list{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:10px 8px;overflow:visible;max-height:none;}
+.popup .persona-list.ytps-native-persona-picker-list .ytps-popup-persona-item{display:flex;flex-direction:column;align-items:center;gap:4px;width:max(76px,calc(var(--avatar-base-width,50px) + 22px));max-width:112px;cursor:pointer;}
+.popup .persona-list.ytps-native-persona-picker-list .ytps-popup-persona-item > .avatar{margin:0;flex:0 0 auto;}
+.popup .persona-list.ytps-native-persona-picker-list .ytps-popup-persona-caption{display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;text-align:center;line-height:1.28;user-select:none;}
+.popup .persona-list.ytps-native-persona-picker-list .ytps-popup-persona-note{max-width:100%;font-size:11.5px;font-weight:600;color:var(--SmartThemeBodyColor,inherit);opacity:.95;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;word-break:break-word;}
+.popup .persona-list.ytps-native-persona-picker-list .ytps-popup-persona-name{max-width:100%;font-size:10.5px;color:var(--SmartThemeBodyColor,inherit);opacity:.72;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.popup .persona-list.ytps-native-persona-picker-list .ytps-popup-persona-caption.is-name-only .ytps-popup-persona-name{font-size:11.5px;font-weight:600;opacity:.94;}

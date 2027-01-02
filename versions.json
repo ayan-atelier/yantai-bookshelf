@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "extension": "jingdu-bookshelf",
-  "latest": "1.6.14",
+  "latest": "1.6.15",
   "releases": [
+    {
+      "version": "1.6.15",
+      "branch": "v1.6.15",
+      "settings_schema": 1,
+      "minimum_client_version": "1.14.0",
+      "helper": "releases/yantai-bookshelf-v1.6.15-helper.json",
+      "sha256": "bb1d61f790e0938cadb7371e18d71a4ac3b5fe8bc95b7464cd7efbb586b8fdfb",
+      "notes": "增强酒馆原生「选择用户设定」多绑定人设选择弹窗：当单张角色卡绑定多个 User 人设并弹出酒馆原生选择框时，自动在每张人设头像正下方展示人设备注（突出显示）与名称，点击文字区同样可选中，不改变原版头像样式与「解除所有绑定」逻辑；已与砚台 · 人设馆做好跨插件互斥防重复标记，双装零冲突。"
+    },
     {
       "version": "1.6.14",
       "branch": "v1.6.14",

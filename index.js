@@ -1,4 +1,4 @@
-import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, avatarStem, extractCharacterPrimaryWorld, classifyExclusiveWorldBooks, parseCssColor, resolveShelfSurfaceColors, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTION_IDS, getSortLabel, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches, createBusyLockController } from './core.js';
+import { MODULE, DEFAULT_CROP, DEFAULT_APPEARANCE, normalizeAppearance, fileStem, avatarStem, extractCharacterPrimaryWorld, classifyExclusiveWorldBooks, parseCssColor, resolveShelfSurfaceColors, enhanceNativePersonaSelectionPopups, entityKey, aliasKey, bounded, timestamp, normalizeRows, mergeDetails, displayChatName, entitiesFromContext, isFavorite, isPinned, filterEntities, SORT_OPTION_IDS, getSortLabel, normalizeSort, createArchiveCache, switchNativeChat, createNativeChat, deleteNativeChat, selectedEntityMatches, createBusyLockController } from './core.js';
 import { PAGE_SIZES, pageSize, pageWindow, filterFolder, attachOrganizer, shelfView, rememberShelfView, archiveFoldersFor, saveArchiveFolder, setArchiveFolderCollapsed, moveArchiveChats, removeArchiveFolder, pruneArchiveChatAssignment, removeEntityArchiveFolders, groupArchiveRows } from './organizer.js';
 import { BOOKSHELF_VERSION, DEFAULT_REPOSITORY, createVersionManager } from './versions.js';
 import { openVersionDialog } from './version-ui.js';
@@ -40,6 +40,7 @@ let preservingHomeDelete = false;
 let pendingHomeScrollAnchor = null;
 let releaseHomeScrollLock = null;
 let observer;
+let popupObserver;
 let frame;
 let welcomeModule;
 let coreModule;
@@ -3124,7 +3125,29 @@ export function onEnable() {
     registerControlModule();
     const context = ctx(); const types = context.eventTypes || context.event_types;
     const subscribe = (type, fn) => { if (type) { context.eventSource.on(type, fn); listeners.push([type, fn]); } };
-    const ready = () => { installControls(); if (!observer && document.getElementById('chat')) { observer = new MutationObserver(scheduleHome); observer.observe(document.getElementById('chat'), { childList: true }); } scheduleHome(); };
+    const ready = () => {
+        installControls();
+        if (!observer && document.getElementById('chat')) {
+            observer = new MutationObserver(scheduleHome);
+            observer.observe(document.getElementById('chat'), { childList: true });
+        }
+        if (!popupObserver && document.body && typeof MutationObserver === 'function') {
+            popupObserver = new MutationObserver(records => {
+                if (!enabledRuntime) return;
+                for (const record of records) {
+                    for (const node of record.addedNodes) {
+                        if (!node || node.nodeType !== 1) continue;
+                        if (node.classList?.contains?.('popup') || node.querySelector?.('.popup .persona-list')) {
+                            try { enhanceNativePersonaSelectionPopups(node, ctx()); } catch { /* ignore */ }
+                        }
+                    }
+                }
+            });
+            popupObserver.observe(document.body, { childList: true });
+            try { enhanceNativePersonaSelectionPopups(document, ctx()); } catch { /* ignore */ }
+        }
+        scheduleHome();
+    };
     subscribe(types.APP_READY, () => {
         hasAppBooted = true;
         lastActiveEntityKey = activeEntityKeyFromContext();
@@ -3214,6 +3237,7 @@ export function onDisable() {
     const source = ctx().eventSource;
     for (const [type, fn] of listeners.splice(0)) source.removeListener ? source.removeListener(type, fn) : source.off(type, fn);
     observer?.disconnect(); observer = null;
+    popupObserver?.disconnect(); popupObserver = null;
     if (frame) cancelAnimationFrame(frame); frame = null;
     unmountHome(); document.querySelectorAll('.jd-shelf-dialog[open]').forEach(d => d.close());
     document.getElementById('jd-bookshelf-open')?.remove(); document.getElementById('jd-bookshelf-settings')?.remove();
